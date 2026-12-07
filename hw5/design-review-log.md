@@ -17,7 +17,7 @@
 | 7 | 定義 `MailTransport` 契約（不丟例外，回傳 SendResult）；去重改用 DB unique；NotificationRecord 只保留 markSent/markFailed | DIP / OCP / SRP / LSP | **Accept** | 和設計決策 D2 方向相同，且指出我們沒想到的 LSP 問題：Mock 永遠成功，真的寄信會失敗或逾時，用 Mock 測過的流程換成真實作可能壞掉。DB unique 也解決兩個請求同時寄送的重複通知 | 類別圖 v2：NotificationSender → MailTransport |
 | 8 | VirtualDevice 只提供 `setPower()`；「只有已報到的預約者能開設備」搬到 BookingService | Coupling / SRP / DIP | **Accept** | 目前設備模組要查 Booking，BookingService 又呼叫設備，是雙向耦合。權限屬於預約規則，放回 BookingService 後，設備只是單純的 adapter，日後換真實硬體只要換 gateway | 類別圖 v2：DeviceController → DeviceGateway.setPower |
 | 9 | LibrarianService 拆成 4 個館員介面，稽核改用 `audited()` 包裝函式 | ISP / SRP | **Reject** | 本系統只有一個共用館員身分、一個館員頁面，所有方法都由同一個呼叫者使用，ISP 要避免的「客戶被迫依賴用不到的方法」並不存在；拆成 4 個介面只增加檔案數（YAGNI）。我們保留一個 LibrarianService，但它的點數調整一律委派給 `PenaltyService.adjustManually()`，不自己改點數 | 類別圖 v2：LibrarianService ..> PenaltyService |
-| 10 | Flask 原型：DB 路徑只定義一次（config.py，可用環境變數覆寫）；身分改學號選擇；角色檢查改 `@require_role` | Information hiding / SRP / coupling | **Accept**（實作） | 我們確認這是真的 bug：`app.py` 用 `Path(__file__)` 找資料庫，`database.py` 卻用相對於工作目錄的 `"agile/app/booking.db"`，在 `agile/app/` 裡執行 `init_db` 會失敗或建到別的檔案。修改範圍小，選為本次實作並寫單元測試的項目 | Commit（第 6 步填）；測試 `test_init_db_and_app_share_db_path_regardless_of_cwd`、`test_admin_requires_librarian_role` |
+| 10 | Flask 原型：DB 路徑只定義一次（config.py，可用環境變數覆寫）；身分改學號選擇；角色檢查改 `@require_role` | Information hiding / SRP / coupling | **Accept**（實作） | 我們確認這是真的 bug：`app.py` 用 `Path(__file__)` 找資料庫，`database.py` 卻用相對於工作目錄的 `"agile/app/booking.db"`，在 `agile/app/` 裡執行 `init_db` 會失敗或建到別的檔案。修改範圍小，選為本次實作並寫單元測試的項目 | 已實作：新增 `agile/app/config.py`（`get_db_path()`），`app.py`、`database.py` 改用它；角色檢查改用 `@require_role`。身分模型改為學號選擇留給 Next.js 正式版。測試 `agile/app/tests/test_db_path.py` 4 項全過（截圖：`reports/screenshots/hw5-pytest.png`）；改回舊版 `database.py` 時測試失敗，證明能抓到回歸。Commit：（填 hash） |
 
 ## 統計
 
@@ -27,7 +27,7 @@
 | Accept | 6（#2、#3、#5、#7、#8、#10） | ≥ 2 ✅ |
 | Reject | 2（#1、#9） | ≥ 2 ✅ |
 | 部分接受 | 2（#4、#6） | — |
-| 已實作並測試 | #10（第 6 步） | ≥ 1 ⏳ |
+| 已實作並測試 | #10 | ≥ 1 ✅ |
 
 ## 觀察（可放進報告）
 
