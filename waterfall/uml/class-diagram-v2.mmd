@@ -1,0 +1,203 @@
+classDiagram
+    direction LR
+
+    %% ===== 服務層（業務規則）=====
+    class BookingService {
+        <<Service>>
+        +createBooking(req) Booking
+        +modifyBooking(id, slot, actorId) Booking
+        +cancelBooking(id, actorId) void
+        +checkIn(id) void
+        +endEarly(id, actorId) void
+        +activateRoomDevices(id, actorId) void
+        -assertTransition(from, to) void
+    }
+    class BookingCommands {
+        <<interface>>
+        +createFromWaitlist(entry, tx) Booking
+        +cancel(bookingId, reason) void
+    }
+    class AvailabilityPolicy {
+        +check(roomId, slot, participantIds, excludeBookingId) AvailabilityResult
+    }
+    class TimeSlot {
+        <<value object>>
+        +start DateTime
+        +end DateTime
+        +create(start, end)$ TimeSlot
+        +overlaps(other) Boolean
+    }
+    class StateReconciler {
+        +reconcile(scope, now, tx) void
+    }
+    class RoomService {
+        <<Service>>
+        +createRoom(data) StudyRoom
+        +updateRoom(id, data) StudyRoom
+        +deactivateRoom(id) void
+        +searchAvailableRooms(query) List~StudyRoom~
+        +updateOpenSchedule(roomId, schedule) void
+    }
+    class InvitationService {
+        <<Service>>
+        +invite(bookingId, inviteeIds) void
+        +accept(invitationId, inviteeId) void
+        +reject(invitationId, inviteeId, reason) void
+    }
+    class WaitlistService {
+        <<Service>>
+        +join(req) WaitlistEntry
+        +withdraw(id, actorId) void
+        +promoteFor(roomId, slot) List~Booking~
+    }
+    class PenaltyService {
+        <<Service>>
+        +recordNoShow(studentId, bookingId) void
+        +getPointSummary(studentId, now) PointSummary
+        +adjustManually(studentId, delta, reason) void
+        +isSuspended(studentId, now) Boolean
+    }
+    class LibrarianService {
+        <<Service>>
+        +queryBookings(filter) List~Booking~
+        +adjustStudentPoints(studentId, delta, reason) void
+        +retryNotifications(ids) void
+    }
+    class NotificationService {
+        <<Service>>
+        +enqueue(recipientId, type, eventKey, content) void
+        +dispatch(id) void
+        +retry(ids) void
+    }
+
+    %% ===== 對外介面（Adapter）=====
+    class Clock {
+        <<interface>>
+        +now() DateTime
+    }
+    class CampusTime {
+        +toLocal(date) LocalTime "固定 Asia/Taipei"
+    }
+    class MailTransport {
+        <<interface>>
+        +send(msg) SendResult "不丟例外"
+    }
+    class MockMailTransport
+    class DeviceGateway {
+        <<interface>>
+        +setPower(roomId, on, reason) void
+    }
+    class VirtualDeviceGateway
+
+    %% ===== 資料（Prisma model，只存資料）=====
+    class Student {
+        +id
+        +studentId
+        +email
+        +name
+    }
+    class StudyRoom {
+        +id
+        +name
+        +capacity
+        +equipmentTags
+        +isActive
+    }
+    class RoomOpenSchedule {
+        +roomId
+        +dayOfWeek
+        +openHour
+        +closeHour
+    }
+    class Booking {
+        +id
+        +roomId
+        +requesterId
+        +startTime
+        +endTime
+        +status BookingStatus
+        +statusReason
+    }
+    class BookingStatus {
+        <<enumeration>>
+        PENDING_CONFIRMATION
+        BOOKED
+        CHECKED_IN
+        CANCELLED
+        COMPLETED
+        NO_SHOW
+    }
+    class BookingInvitation {
+        +bookingId
+        +inviteeId
+        +status InvitationStatus
+    }
+    class WaitlistEntry {
+        +roomId
+        +requesterId
+        +startTime
+        +endTime
+        +status WaitlistStatus
+        +lastSkipReason
+    }
+    class PenaltyPointItem {
+        +studentId
+        +sourceBookingId "unique"
+        +occurredAt
+        +offsetAt
+        +offsetType
+    }
+    class SuspensionRecord {
+        +studentId
+        +startAt
+        +endAt
+    }
+    class NotificationRecord {
+        +recipientId
+        +businessEventKey "unique with recipientId"
+        +status NotificationStatus
+        +markSent(at) void
+        +markFailed(reason, at) void
+    }
+    class LibrarianAuditLog {
+        +actionType
+        +targetId
+        +details
+    }
+
+    %% ===== 依賴 =====
+    BookingService ..|> BookingCommands
+    BookingService --> AvailabilityPolicy
+    BookingService --> WaitlistService : 取消後遞補
+    BookingService --> PenaltyService : 未到場記點
+    BookingService --> NotificationService
+    BookingService --> DeviceGateway
+    BookingService --> Clock
+    WaitlistService --> BookingCommands : 單向，無循環
+    WaitlistService --> AvailabilityPolicy
+    InvitationService --> BookingCommands
+    InvitationService --> AvailabilityPolicy
+    RoomService --> AvailabilityPolicy
+    AvailabilityPolicy --> TimeSlot
+    AvailabilityPolicy --> CampusTime
+    AvailabilityPolicy --> PenaltyService : 停權檢查
+    StateReconciler --> BookingService
+    StateReconciler --> WaitlistService
+    StateReconciler --> PenaltyService
+    StateReconciler --> Clock
+    LibrarianService --> PenaltyService : 點數一律委派
+    LibrarianService --> NotificationService
+    LibrarianService --> LibrarianAuditLog
+    NotificationService --> MailTransport
+    MockMailTransport ..|> MailTransport
+    VirtualDeviceGateway ..|> DeviceGateway
+
+    Booking --> BookingStatus
+    Booking "1" --> "0..*" BookingInvitation
+    StudyRoom "1" --> "0..*" RoomOpenSchedule
+    StudyRoom "1" --> "0..*" Booking
+    StudyRoom "1" --> "0..*" WaitlistEntry
+    Student "1" --> "0..*" Booking
+    Student "1" --> "0..*" PenaltyPointItem
+    Student "1" --> "0..*" SuspensionRecord
+    Student "1" --> "0..*" NotificationRecord
