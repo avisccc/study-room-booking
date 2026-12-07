@@ -1,0 +1,39 @@
+flowchart TB
+    subgraph Client["使用者端（瀏覽器）"]
+        SUI["學生頁面<br/>查詢房間・預約・邀請・候補・我的紀錄"]
+        LUI["館員頁面<br/>房間/開放時間管理・報到・點數・通知重試"]
+    end
+
+    subgraph Next["Next.js 應用程式（部署於 Vercel）"]
+        direction TB
+        API["API 層<br/>Route Handlers /api/*<br/>身分檢查・輸入驗證・回傳錯誤原因"]
+        subgraph Svc["服務層（業務規則）"]
+            BS["BookingService<br/>預約・修改・取消・報到・未到場"]
+            IS["InvitationService<br/>多人邀請"]
+            WS["WaitlistService<br/>候補・自動遞補"]
+            RS["RoomService<br/>房間・開放時間・查詢"]
+            PS["PenaltyService<br/>記點・自動恢復・停權"]
+            LS["LibrarianService<br/>館員操作＋稽核紀錄"]
+        end
+        subgraph Port["對外介面（Adapter）"]
+            NS["NotificationSender<br/>MockMailAdapter"]
+            DC["DeviceController<br/>VirtualDeviceAdapter"]
+        end
+        Repo["資料存取層<br/>Prisma Client"]
+    end
+
+    DB[("PostgreSQL<br/>Neon 免費方案")]
+
+    SUI --> API
+    LUI --> API
+    API --> BS & IS & WS & RS & PS & LS
+    BS --> WS
+    BS --> PS
+    BS --> NS
+    BS --> DC
+    IS --> NS
+    WS --> NS
+    BS & IS & WS & RS & PS & LS --> Repo
+    NS --> Repo
+    DC --> Repo
+    Repo --> DB
