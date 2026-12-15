@@ -1,28 +1,114 @@
-
 <!DOCTYPE html>
 <html lang="zh-TW">
 <head>
     <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <style>
+        * { box-sizing: border-box; }
+        body {
+            margin: 0;
+            background: #f2f6f3;
+            color: #20362e;
+            font: 1rem/1.6 system-ui, sans-serif;
+        }
+        .page-header {
+            background: #173f32;
+            color: #fff;
+            padding: 24px clamp(20px, 6vw, 72px);
+        }
+        h1 { margin: 0; font-size: clamp(1.25rem, 4vw, 1.65rem); }
+        main { width: min(960px, calc(100% - 32px)); margin: 32px auto; }
+        h2 { margin: 0 0 18px; font-size: 1.55rem; }
+        h3 { margin: 0 0 16px; font-size: 1.2rem; }
+        .panel {
+            margin-bottom: 20px;
+            padding: clamp(16px, 4vw, 28px);
+            background: #fff;
+            border: 1px solid #dbe5dd;
+            border-radius: 14px;
+        }
+        .table-wrap { overflow-x: auto; }
+        table { width: 100%; border-collapse: collapse; text-align: left; }
+        th, td { padding: 14px 16px; }
+        th { background: #eaf2ec; }
+        td { border-bottom: 1px solid #e3eae5; }
+        tbody tr:last-child td { border-bottom: 0; }
+        .date, .time { white-space: nowrap; font-variant-numeric: tabular-nums; }
+        .status {
+            display: inline-block;
+            padding: 3px 11px;
+            border-radius: 999px;
+            background: #e2f3e8;
+            color: #16593c;
+            white-space: nowrap;
+            font-size: .875rem;
+            font-weight: 650;
+        }
+        .reserved { background: #f9e8e2; color: #8b382a; }
+        ul { margin: 0; padding-left: 22px; }
+        li + li { margin-top: 6px; }
+        button {
+            padding: 8px 18px;
+            border: 1px solid #aebfb4;
+            border-radius: 8px;
+            background: #fff;
+            color: #173f32;
+            font: inherit;
+            cursor: pointer;
+        }
+        button:hover { background: #eaf2ec; }
+        @media (max-width: 520px) {
+            main { margin-top: 20px; }
+            th, td { padding: 10px 8px; }
+            table { min-width: 360px; }
+        }
+    </style>
     <title>學生首頁</title>
 </head>
 <body>
-    <h1>討論室預約系統</h1>
-    <h2>學生首頁</h2>
+    <header class="page-header"><h1>討論室預約系統</h1></header>
+    <main>
+        <h2>學生首頁</h2>
 
-    <p>歡迎使用討論室預約系統！</p>
-<section>
-    <h3>本週討論室時段</h3>
-</section>
-    <h3>功能選單</h3>
-    <ul>
-        <li>查看可用討論室</li>
-        <li>預約討論室</li>
-        <li>查看我的預約</li>
-    </ul>
 
-    <form action="/logout" method="POST">
-        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-        <button type="submit">登出</button>
-    </form>
+        <section class="panel">
+            <h3>本週討論室時段</h3>
+            {% if slots %}
+            <div class="table-wrap">
+            <table>
+                <thead>
+                    <tr><th>日期</th><th>討論室</th><th>時段</th><th>狀態</th></tr>
+                </thead>
+                <tbody>
+                    {% for slot in slots %}
+                    <tr>
+                        <td class="date">{{ slot.slot_date }}</td>
+                        <td>{{ slot.room }}</td>
+                        <td class="time">{{ slot.start_time }}–{{ slot.end_time }}</td>
+                        <td><span class="status{% if slot.reserved %} reserved{% endif %}">{{ '已預約' if slot.reserved else '可預約' }}</span></td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+            </div>
+            {% else %}
+            <p>本週沒有開放時段。</p>
+            {% endif %}
+        </section>
+
+        <section class="panel">
+        <h3>功能選單</h3>
+        <ul>
+            <li>查看可用討論室</li>
+            <li>預約討論室</li>
+            <li>查看我的預約</li>
+        </ul>
+        </section>
+
+        <form action="/logout" method="POST">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <button type="submit">登出</button>
+        </form>
+    </main>
 </body>
 </html>

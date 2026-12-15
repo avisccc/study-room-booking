@@ -6,6 +6,8 @@ from werkzeug.security import check_password_hash
 from flask import Flask, render_template, request, session, redirect, url_for
 import os
 
+from weekly_schedule import init_schedule, weekly_slots
+
 app = Flask(__name__)
 CSRFProtect(app)
 app.secret_key = os.environ["SECRET_KEY"]
@@ -57,7 +59,8 @@ def dashboard():
     if session["role"] == "admin":
         return render_template("admin.html")
 
-    return render_template("student.html")
+    init_schedule(DB_PATH)
+    return render_template("student.html", slots=weekly_slots(DB_PATH))
 
 
 @app.route("/admin")
