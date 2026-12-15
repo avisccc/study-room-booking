@@ -120,6 +120,9 @@
                 </label>
                 <button type="submit">查詢</button>
             </form>
+            {% for category, message in get_flashed_messages(with_categories=true) %}
+            <p class="{{ 'filter-error' if category == 'error' else '' }}" role="status">{{ message }}</p>
+            {% endfor %}
             {% if filter_error %}
             <p class="filter-error" role="alert">{{ filter_error }}</p>
             {% elif not slots %}
@@ -129,7 +132,7 @@
             <div class="table-wrap">
             <table>
                 <thead>
-                    <tr><th>日期</th><th>討論室</th><th>時段</th><th>狀態</th></tr>
+                    <tr><th>日期</th><th>討論室</th><th>時段</th><th>狀態</th><th>操作</th></tr>
                 </thead>
                 <tbody>
                     {% for slot in slots %}
@@ -137,7 +140,22 @@
                         <td class="date">{{ slot.slot_date }}</td>
                         <td>{{ slot.room }}</td>
                         <td class="time">{{ slot.start_time }}–{{ slot.end_time }}</td>
-                        <td><span class="status{% if slot.reserved %} reserved{% endif %}">{{ '已預約' if slot.reserved else '可預約' }}</span></td>
+                        {% set started = (slot.slot_date ~ 'T' ~ slot.start_time) <= schedule_now %}
+                        <td><span class="status{% if slot.reserved or started %} reserved{% endif %}">{{ '已預約' if slot.reserved else ('已開始' if started else '可預約') }}</span></td>
+                        <td>
+                            {% if not slot.reserved and not started %}
+                            <form action="{{ url_for('create_reservation') }}" method="post">
+                                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                <input type="hidden" name="room" value="{{ slot.room }}">
+                                <input type="hidden" name="date" value="{{ slot.slot_date }}">
+                                <input type="hidden" name="start_time" value="{{ slot.start_time }}">
+                                <input type="hidden" name="end_time" value="{{ slot.end_time }}">
+                                <button type="submit">預約</button>
+                            </form>
+                            {% else %}
+                            <span aria-label="無可用操作">—</span>
+                            {% endif %}
+                        </td>
                     </tr>
                     {% endfor %}
                 </tbody>

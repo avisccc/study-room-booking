@@ -5,8 +5,12 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 
+def local_now():
+    return datetime.now(ZoneInfo("Asia/Taipei")).replace(tzinfo=None)
+
+
 def local_today():
-    return datetime.now(ZoneInfo("Asia/Taipei")).date()
+    return local_now().date()
 
 
 def week_start():
@@ -21,7 +25,14 @@ def weekly_slots(db_path):
         connection.row_factory = sqlite3.Row
         return connection.execute(
             """
-            SELECT room, slot_date, start_time, end_time, reserved
+            SELECT room, slot_date, start_time, end_time,
+                   (reserved OR EXISTS (
+                       SELECT 1 FROM reservations
+                       WHERE reservations.room = schedule_slots.room
+                         AND reservations.slot_date = schedule_slots.slot_date
+                         AND reservations.start_time < schedule_slots.end_time
+                         AND schedule_slots.start_time < reservations.end_time
+                   )) AS reserved
             FROM schedule_slots
             WHERE slot_date >= ? AND slot_date < ?
             ORDER BY slot_date, room, start_time
@@ -35,7 +46,14 @@ def slots_for_time_range(db_path, slot_date, start_time="00:00", end_time="24:00
         connection.row_factory = sqlite3.Row
         return connection.execute(
             """
-            SELECT room, slot_date, start_time, end_time, reserved
+            SELECT room, slot_date, start_time, end_time,
+                   (reserved OR EXISTS (
+                       SELECT 1 FROM reservations
+                       WHERE reservations.room = schedule_slots.room
+                         AND reservations.slot_date = schedule_slots.slot_date
+                         AND reservations.start_time < schedule_slots.end_time
+                         AND schedule_slots.start_time < reservations.end_time
+                   )) AS reserved
             FROM schedule_slots
             WHERE slot_date = ? AND start_time >= ? AND end_time <= ?
             ORDER BY room, start_time
@@ -53,6 +71,16 @@ def init_schedule(db_path, *, demo=False):
                 start_time TEXT NOT NULL,
                 end_time TEXT NOT NULL,
                 reserved INTEGER NOT NULL DEFAULT 0 CHECK (reserved IN (0, 1)),
+                PRIMARY KEY (room, slot_date, start_time)
+            )
+        """)
+        connection.execute("""
+            CREATE TABLE IF NOT EXISTS reservations (
+                room TEXT NOT NULL,
+                slot_date TEXT NOT NULL,
+                start_time TEXT NOT NULL,
+                end_time TEXT NOT NULL,
+                username TEXT NOT NULL,
                 PRIMARY KEY (room, slot_date, start_time)
             )
         """)
@@ -76,6 +104,44 @@ def init_schedule(db_path, *, demo=False):
                 "INSERT OR IGNORE INTO schedule_slots VALUES (?, ?, ?, ?, ?)",
                 demo_slots,
             )
+
+
+def book_slot(db_path, username, room, slot_date, start_time, end_time):
+    """Reserve one exact opening. The lock covers conflict checks and insertion."""
+    with closing(sqlite3.connect(db_path)) as connection, connection:
+        connection.execute("BEGIN IMMEDIATE")
+        slot = connection.execute(
+            """
+            SELECT reserved FROM schedule_slots
+            WHERE room = ? AND slot_date = ? AND start_time = ? AND end_time = ?
+            """,
+            (room, slot_date, start_time, end_time),
+        ).fetchone()
+        if slot is None:
+            return "找不到這個開放時段。"
+        start = datetime.fromisoformat(f"{slot_date}T{start_time}")
+        end = datetime.fromisoformat(f"{slot_date}T{end_time}")
+        if start <= local_now() or end <= start:
+            return "請選擇尚未開始的有效時段。"
+        occupied = connection.execute(
+            """
+            SELECT 1 FROM reservations
+            WHERE room = ? AND slot_date = ? AND start_time < ? AND ? < end_time
+            UNION ALL
+            SELECT 1 FROM schedule_slots
+            WHERE room = ? AND slot_date = ? AND reserved = 1
+              AND start_time < ? AND ? < end_time
+            LIMIT 1
+            """,
+            (room, slot_date, end_time, start_time, room, slot_date, end_time, start_time),
+        ).fetchone()
+        if occupied:
+            return "這個時段已被預約，請選擇其他時段。"
+        connection.execute(
+            "INSERT INTO reservations (room, slot_date, start_time, end_time, username) VALUES (?, ?, ?, ?, ?)",
+            (room, slot_date, start_time, end_time, username),
+        )
+    return None
 
 
 if __name__ == "__main__":
