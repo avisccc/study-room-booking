@@ -27,6 +27,28 @@
             border: 1px solid #dbe5dd;
             border-radius: 14px;
         }
+        .schedule-filter {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: end;
+            gap: 12px;
+            margin-bottom: 20px;
+        }
+        .schedule-filter label {
+            display: grid;
+            gap: 4px;
+            flex: 1 1 120px;
+        }
+        .schedule-filter input {
+            width: 100%;
+            min-height: 42px;
+            padding: 6px 8px;
+            border: 1px solid #aebfb4;
+            border-radius: 8px;
+            font: inherit;
+        }
+        .schedule-filter a { color: #173f32; margin-bottom: 8px; }
+        .filter-error { color: #8b382a; }
         .table-wrap { overflow-x: auto; }
         table { width: 100%; border-collapse: collapse; text-align: left; }
         th, td { padding: 14px 16px; }
@@ -72,7 +94,25 @@
 
 
         <section class="panel">
-            <h3>本週討論室時段</h3>
+            <h3>{{ '時段查詢結果' if filtered else '本週討論室時段' }}</h3>
+            <form class="schedule-filter" action="{{ url_for('dashboard') }}" method="get">
+                <label>日期
+                    <input type="date" name="date" value="{{ filters.date }}" required>
+                </label>
+                <label>開始時間
+                    <input type="time" name="start_time" value="{{ filters.start_time }}" required>
+                </label>
+                <label>結束時間
+                    <input type="time" name="end_time" value="{{ filters.end_time }}" required>
+                </label>
+                <button type="submit">查詢</button>
+                <a href="{{ url_for('dashboard') }}">清除</a>
+            </form>
+            {% if filter_error %}
+            <p class="filter-error" role="alert">{{ filter_error }}</p>
+            {% elif not slots %}
+            <p>{{ '沒有符合條件的開放時段。' if filtered else '本週沒有開放時段。' }}</p>
+            {% endif %}
             {% if slots %}
             <div class="table-wrap">
             <table>
@@ -91,8 +131,6 @@
                 </tbody>
             </table>
             </div>
-            {% else %}
-            <p>本週沒有開放時段。</p>
             {% endif %}
         </section>
 

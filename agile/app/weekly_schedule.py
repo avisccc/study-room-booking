@@ -26,6 +26,20 @@ def weekly_slots(db_path):
         ).fetchall()
 
 
+def slots_for_time_range(db_path, slot_date, start_time, end_time):
+    with closing(sqlite3.connect(db_path)) as connection:
+        connection.row_factory = sqlite3.Row
+        return connection.execute(
+            """
+            SELECT room, slot_date, start_time, end_time, reserved
+            FROM schedule_slots
+            WHERE slot_date = ? AND start_time >= ? AND end_time <= ?
+            ORDER BY room, start_time
+            """,
+            (slot_date, start_time, end_time),
+        ).fetchall()
+
+
 def init_schedule(db_path, *, demo=False):
     with closing(sqlite3.connect(db_path)) as connection, connection:
         connection.execute("""
@@ -39,13 +53,24 @@ def init_schedule(db_path, *, demo=False):
             )
         """)
         if demo:
-            monday = week_start().isoformat()
+            monday = week_start()
+            demo_slots = [
+                (
+                    f"示範討論室 {room}",
+                    (monday + timedelta(days=day)).isoformat(),
+                    start_time,
+                    end_time,
+                    int((day + room_index + slot_index) % 3 == 0),
+                )
+                for day in range(5)
+                for room_index, room in enumerate(("A", "B"))
+                for slot_index, (start_time, end_time) in enumerate(
+                    (("10:00", "11:00"), ("11:00", "12:00"))
+                )
+            ]
             connection.executemany(
                 "INSERT OR IGNORE INTO schedule_slots VALUES (?, ?, ?, ?, ?)",
-                [
-                    ("示範討論室 A", monday, "10:00", "11:00", 1),
-                    ("示範討論室 A", monday, "11:00", "12:00", 0),
-                ],
+                demo_slots,
             )
 
 
