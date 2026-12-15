@@ -7,7 +7,10 @@ from werkzeug.security import check_password_hash
 from flask import Flask, render_template, request, session, redirect, url_for, flash, abort
 import os
 
-from weekly_schedule import book_slot, init_schedule, local_now, local_today, slots_for_time_range, weekly_slots
+from weekly_schedule import (
+    book_slot, init_schedule, local_now, local_today,
+    reservations_for_student, slots_for_time_range, weekly_slots,
+)
 
 app = Flask(__name__)
 CSRFProtect(app)
@@ -119,6 +122,19 @@ def create_reservation():
     else:
         flash("預約成功。", "success")
     return redirect(url_for("dashboard", date=slot_date) if slot_date else url_for("dashboard"))
+
+
+@app.get("/reservations/mine")
+def my_reservations():
+    username = session.get("username")
+    if not username:
+        return redirect(url_for("home"))
+    if session.get("role") != "student":
+        abort(403)
+
+    init_schedule(DB_PATH)
+    reservations = reservations_for_student(DB_PATH, username)
+    return render_template("student.html", my_bookings=reservations)
 
 
 @app.route("/admin")
