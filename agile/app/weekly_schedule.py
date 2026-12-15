@@ -135,7 +135,8 @@ def book_slot(db_path, username, room, slot_date, start_time, end_time):
             return "找不到這個開放時段。"
         start = datetime.fromisoformat(f"{slot_date}T{start_time}")
         end = datetime.fromisoformat(f"{slot_date}T{end_time}")
-        if start <= local_now() or end <= start:
+        now = local_now()
+        if start <= now or end <= start:
             return "請選擇尚未開始的有效時段。"
         occupied = connection.execute(
             """
@@ -151,6 +152,28 @@ def book_slot(db_path, username, room, slot_date, start_time, end_time):
         ).fetchone()
         if occupied:
             return "這個時段已被預約，請選擇其他時段。"
+        active_count, day_seconds = connection.execute(
+            """
+            SELECT COUNT(*), COALESCE(SUM(
+                CASE WHEN slot_date = ? THEN
+                    unixepoch(slot_date || ' ' || end_time)
+                    - unixepoch(slot_date || ' ' || start_time)
+                ELSE 0 END
+            ), 0)
+            FROM reservations
+            WHERE username = ?
+              AND (slot_date > ? OR (slot_date = ? AND end_time > ?))
+            """,
+            (
+                slot_date, username, now.date().isoformat(),
+                now.date().isoformat(), now.strftime("%H:%M"),
+            ),
+        ).fetchone()
+        if active_count >= 10:
+            return "同時最多可保有 10 筆有效預約。"
+        if day_seconds + (end - start).total_seconds() > 8 * 3600:
+            return "同一天的有效預約合計不可超過 8 小時。"
+
         connection.execute(
             "INSERT INTO reservations (room, slot_date, start_time, end_time, username) VALUES (?, ?, ?, ?, ?)",
             (room, slot_date, start_time, end_time, username),
