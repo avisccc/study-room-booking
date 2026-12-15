@@ -139,60 +139,68 @@ def reservations_for_student(db_path, username):
         ).fetchall()
 
 
+def reservation_error(connection, username, target, now, exclude_id=None):
+    room, slot_date, start_time, end_time = target
+    slot = connection.execute(
+        """
+        SELECT reserved FROM schedule_slots
+        WHERE room = ? AND slot_date = ? AND start_time = ? AND end_time = ?
+        """,
+        (room, slot_date, start_time, end_time),
+    ).fetchone()
+    if slot is None:
+        return "找不到這個開放時段。"
+    start = datetime.fromisoformat(f"{slot_date}T{start_time}")
+    end = datetime.fromisoformat(f"{slot_date}T{end_time}")
+    if start <= now or end <= start:
+        return "請選擇尚未開始的有效時段。"
+    occupied = connection.execute(
+        """
+        SELECT 1 FROM reservations
+        WHERE cancelled_at IS NULL
+          AND (? IS NULL OR id != ?)
+          AND room = ? AND slot_date = ? AND start_time < ? AND ? < end_time
+        UNION ALL
+        SELECT 1 FROM schedule_slots
+        WHERE room = ? AND slot_date = ? AND reserved = 1
+          AND start_time < ? AND ? < end_time
+        LIMIT 1
+        """,
+        (exclude_id, exclude_id, room, slot_date, end_time, start_time, room, slot_date, end_time, start_time),
+    ).fetchone()
+    if occupied:
+        return "這個時段已被預約，請選擇其他時段。"
+    active_count, day_seconds = connection.execute(
+        """
+        SELECT COUNT(*), COALESCE(SUM(
+            CASE WHEN slot_date = ? THEN
+                unixepoch(slot_date || ' ' || end_time)
+                - unixepoch(slot_date || ' ' || start_time)
+            ELSE 0 END
+        ), 0)
+        FROM reservations
+        WHERE username = ? AND cancelled_at IS NULL AND (? IS NULL OR id != ?)
+          AND (slot_date > ? OR (slot_date = ? AND end_time > ?))
+        """,
+        (
+            slot_date, username, exclude_id, exclude_id, now.date().isoformat(),
+            now.date().isoformat(), now.strftime("%H:%M"),
+        ),
+    ).fetchone()
+    if active_count >= 10:
+        return "同時最多可保有 10 筆有效預約。"
+    if day_seconds + (end - start).total_seconds() > 8 * 3600:
+        return "同一天的有效預約合計不可超過 8 小時。"
+    return None
+
+
 def book_slot(db_path, username, room, slot_date, start_time, end_time):
     """Reserve one exact opening. The lock covers conflict checks and insertion."""
     with closing(sqlite3.connect(db_path)) as connection, connection:
         connection.execute("BEGIN IMMEDIATE")
-        slot = connection.execute(
-            """
-            SELECT reserved FROM schedule_slots
-            WHERE room = ? AND slot_date = ? AND start_time = ? AND end_time = ?
-            """,
-            (room, slot_date, start_time, end_time),
-        ).fetchone()
-        if slot is None:
-            return "找不到這個開放時段。"
-        start = datetime.fromisoformat(f"{slot_date}T{start_time}")
-        end = datetime.fromisoformat(f"{slot_date}T{end_time}")
-        now = local_now()
-        if start <= now or end <= start:
-            return "請選擇尚未開始的有效時段。"
-        occupied = connection.execute(
-            """
-            SELECT 1 FROM reservations
-            WHERE cancelled_at IS NULL
-              AND room = ? AND slot_date = ? AND start_time < ? AND ? < end_time
-            UNION ALL
-            SELECT 1 FROM schedule_slots
-            WHERE room = ? AND slot_date = ? AND reserved = 1
-              AND start_time < ? AND ? < end_time
-            LIMIT 1
-            """,
-            (room, slot_date, end_time, start_time, room, slot_date, end_time, start_time),
-        ).fetchone()
-        if occupied:
-            return "這個時段已被預約，請選擇其他時段。"
-        active_count, day_seconds = connection.execute(
-            """
-            SELECT COUNT(*), COALESCE(SUM(
-                CASE WHEN slot_date = ? THEN
-                    unixepoch(slot_date || ' ' || end_time)
-                    - unixepoch(slot_date || ' ' || start_time)
-                ELSE 0 END
-            ), 0)
-            FROM reservations
-            WHERE username = ? AND cancelled_at IS NULL
-              AND (slot_date > ? OR (slot_date = ? AND end_time > ?))
-            """,
-            (
-                slot_date, username, now.date().isoformat(),
-                now.date().isoformat(), now.strftime("%H:%M"),
-            ),
-        ).fetchone()
-        if active_count >= 10:
-            return "同時最多可保有 10 筆有效預約。"
-        if day_seconds + (end - start).total_seconds() > 8 * 3600:
-            return "同一天的有效預約合計不可超過 8 小時。"
+        error = reservation_error(connection, username, (room, slot_date, start_time, end_time), local_now())
+        if error:
+            return error
 
         connection.execute(
             "INSERT INTO reservations (room, slot_date, start_time, end_time, username) VALUES (?, ?, ?, ?, ?)",
@@ -222,6 +230,37 @@ def cancel_reservation(db_path, username, room, slot_date, start_time, reservati
         connection.execute(
             "UPDATE reservations SET cancelled_at = ? WHERE id = ?",
             (now.isoformat(timespec="seconds"), row[0]),
+        )
+    return True, None
+
+
+def reschedule_reservation(db_path, username, reservation_id, target):
+    with closing(sqlite3.connect(db_path)) as connection, connection:
+        connection.execute("BEGIN IMMEDIATE")
+        original = connection.execute(
+            """
+            SELECT slot_date, start_time FROM reservations
+            WHERE id = ? AND username = ? AND cancelled_at IS NULL
+            """,
+            (reservation_id, username),
+        ).fetchone()
+        if original is None:
+            return False, None
+        now = local_now()
+        earliest = now + timedelta(hours=3)
+        if datetime.fromisoformat(f"{original[0]}T{original[1]}") < earliest:
+            return True, "距原預約開始時間至少 3 小時才能修改。"
+        error = reservation_error(connection, username, target, now, exclude_id=reservation_id)
+        if error:
+            return True, error
+        if datetime.fromisoformat(f"{target[1]}T{target[2]}") < earliest:
+            return True, "新時段開始時間也必須距現在至少 3 小時。"
+        connection.execute(
+            """
+            UPDATE reservations SET room = ?, slot_date = ?, start_time = ?, end_time = ?
+            WHERE id = ?
+            """,
+            (*target, reservation_id),
         )
     return True, None
 
