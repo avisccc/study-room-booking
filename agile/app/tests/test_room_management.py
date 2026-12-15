@@ -1,0 +1,67 @@
+from contextlib import closing
+import os
+from pathlib import Path
+import re
+import sqlite3
+from tempfile import TemporaryDirectory
+import unittest
+
+from unittest.mock import patch
+
+with patch.dict(os.environ, {"SECRET_KEY": "room-management-test-only"}):
+    import app
+
+from weekly_schedule import book_slot, init_schedule
+
+
+class RoomManagementTest(unittest.TestCase):
+    def setUp(self):
+        temp = self.enterContext(TemporaryDirectory())
+        self.db = Path(temp) / "test.db"
+        self.day = "2099-04-01"
+        init_schedule(self.db)
+        with closing(sqlite3.connect(self.db)) as db, db:
+            db.executemany(
+                "INSERT INTO schedule_slots VALUES (?, ?, '13:00', '14:00', 0)",
+                [(room, self.day) for room in ("空房測試", "占用測試")],
+            )
+        self.assertIsNone(book_slot(self.db, "student", "占用測試", self.day, "13:00", "14:00"))
+        self.enterContext(patch.object(app, "DB_PATH", self.db))
+        self.client = app.app.test_client()
+
+    def sign_in(self, role):
+        with self.client.session_transaction() as session:
+            session.update(username=role, role=role)
+
+    def deactivate(self, room):
+        path = "/admin/rooms" if self.role_is_admin else f"/dashboard?date={self.day}"
+        page = self.client.get(path).get_data(as_text=True)
+        token = re.search(r'name="csrf_token" value="([^"]+)"', page)
+        self.assertIsNotNone(token)
+        return self.client.post("/admin/rooms/status", data={
+            "name": room, "active": "0", "csrf_token": token.group(1),
+        }, follow_redirects=True)
+
+    def test_disabled_room_is_hidden_and_cannot_be_booked(self):
+        self.role_is_admin = True
+        self.sign_in("admin")
+        self.assertEqual(self.deactivate("空房測試").status_code, 200)
+        self.sign_in("student")
+        page = self.client.get(f"/dashboard?date={self.day}").get_data(as_text=True)
+        self.assertNotIn("空房測試", page)
+        self.assertIn("占用測試", page)
+        self.assertIn("停用", book_slot(self.db, "student", "空房測試", self.day, "13:00", "14:00") or "")
+
+    def test_cannot_disable_room_with_effective_reservation(self):
+        self.role_is_admin = True
+        self.sign_in("admin")
+        page = self.deactivate("占用測試").get_data(as_text=True)
+        self.assertIn("仍有有效預約", page)
+        self.sign_in("student")
+        page = self.client.get(f"/dashboard?date={self.day}").get_data(as_text=True)
+        self.assertIn("占用測試", page)
+
+    def test_student_cannot_disable_room(self):
+        self.role_is_admin = False
+        self.sign_in("student")
+        self.assertEqual(self.deactivate("空房測試").status_code, 403)
