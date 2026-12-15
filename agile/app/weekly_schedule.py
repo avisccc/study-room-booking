@@ -436,6 +436,21 @@ def set_room_opening_hours(db_path, room, slot_date, start_time, end_time):
     return None
 
 
+def reservations_for_admin(db_path, day, room, start_time, end_time):
+    with closing(sqlite3.connect(db_path)) as connection:
+        connection.row_factory = sqlite3.Row
+        return connection.execute(
+            """
+            SELECT room, start_time, end_time, username, cancelled_at
+            FROM reservations
+            WHERE slot_date = ? AND (? = '' OR room = ?)
+              AND (? = '' OR (start_time < ? AND end_time > ?))
+            ORDER BY start_time, room, id
+            """,
+            (day, room, room, start_time, end_time, start_time),
+        ).fetchall()
+
+
 if __name__ == "__main__":
     import argparse
 

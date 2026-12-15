@@ -11,7 +11,7 @@ import json
 from weekly_schedule import (
     book_slot, cancel_reservation, init_schedule, local_now, local_today,
     reservations_for_student, reschedule_options, reschedule_reservation,
-    managed_rooms, set_room_opening_hours, set_room_status, slots_for_time_range, weekly_slots,
+    reservations_for_admin, managed_rooms, set_room_opening_hours, set_room_status, slots_for_time_range, weekly_slots,
 )
 
 app = Flask(__name__)
@@ -245,6 +245,44 @@ def update_room_opening_hours():
     error = set_room_opening_hours(DB_PATH, *values)
     flash(error or "開放時段已更新。", "error" if error else "success")
     return redirect(url_for("admin_rooms"))
+
+
+@app.get("/admin/reservations")
+def admin_reservations():
+    if "username" not in session:
+        return redirect(url_for("home"))
+    if session.get("role") != "admin":
+        abort(403)
+
+    filters = {
+        "date": request.args.get("date", local_today().isoformat()),
+        "room": request.args.get("room", ""),
+        "start_time": request.args.get("start_time", ""),
+        "end_time": request.args.get("end_time", ""),
+    }
+    init_schedule(DB_PATH)
+    room_choices = managed_rooms(DB_PATH)
+    error = None
+    bookings = []
+    try:
+        day = date.fromisoformat(filters["date"]).isoformat()
+        if filters["start_time"] or filters["end_time"]:
+            start = time.fromisoformat(filters["start_time"])
+            end = time.fromisoformat(filters["end_time"])
+            if (
+                start.isoformat(timespec="minutes") != filters["start_time"]
+                or end.isoformat(timespec="minutes") != filters["end_time"]
+                or start >= end
+            ):
+                raise ValueError
+        bookings = reservations_for_admin(
+            DB_PATH, day, filters["room"], filters["start_time"], filters["end_time"],
+        )
+    except ValueError:
+        error = "請選擇有效日期。設定時間時，請同時填寫起訖時間，且結束時間須晚於開始時間。"
+    return render_template(
+        "admin.html", bookings=bookings, filters=filters, room_choices=room_choices, query_error=error,
+    ), 400 if error else 200
 
 
 # 登出功能

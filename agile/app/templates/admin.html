@@ -23,13 +23,54 @@
             min-height: 43px; border: 1px solid #aebfb4; border-radius: 8px;
             padding: 6px 8px; font: inherit; background: white; color: inherit;
         }
+        .table-wrap { overflow-x: auto; }
         .error { color: #8b382a; }
     </style>
 </head>
 <body>
     <header><h1>討論室預約系統</h1></header>
     <main>
-        {% if rooms is defined %}
+        {% if bookings is defined %}
+        <section>
+            <h2>查看預約狀況</h2>
+            <form class="opening-form" action="{{ url_for('admin_reservations') }}" method="get">
+                <label>日期 <input type="date" name="date" value="{{ filters.date }}" required></label>
+                <label>討論室
+                    <select name="room">
+                        <option value="">全部</option>
+                        {% for room in room_choices %}
+                        <option value="{{ room.room }}"{% if room.room == filters.room %} selected{% endif %}>{{ room.room }}</option>
+                        {% endfor %}
+                    </select>
+                </label>
+                <label>開始時間 <input type="time" name="start_time" value="{{ filters.start_time }}"></label>
+                <label>結束時間 <input type="time" name="end_time" value="{{ filters.end_time }}"></label>
+                <button type="submit">查詢</button>
+            </form>
+            {% if query_error %}
+            <p class="error" role="alert">{{ query_error }}</p>
+            {% elif bookings %}
+            <div class="table-wrap">
+                <table>
+                    <thead><tr><th scope="col">討論室</th><th scope="col">時段</th><th scope="col">預約者</th><th scope="col">狀態</th></tr></thead>
+                    <tbody>
+                        {% for booking in bookings %}
+                        <tr>
+                            <td>{{ booking.room }}</td>
+                            <td>{{ booking.start_time }}–{{ booking.end_time }}</td>
+                            <td>{{ booking.username }}</td>
+                            <td>{{ '已取消' if booking.cancelled_at else '已預約' }}</td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            {% else %}
+            <p>沒有符合條件的預約。</p>
+            {% endif %}
+            <p><a href="{{ url_for('admin_page') }}">返回館員首頁</a></p>
+        </section>
+        {% elif rooms is defined %}
         <section>
             <h2>管理討論室</h2>
             {% for category, message in get_flashed_messages(with_categories=true) %}
@@ -81,7 +122,7 @@
             <ul>
                 <li><a href="{{ url_for('admin_rooms') }}">管理討論室</a></li>
 
-                <li>查看預約狀況</li>
+                <li><a href="{{ url_for('admin_reservations') }}">查看預約狀況</a></li>
                 <li>管理使用者違規紀錄</li>
             </ul>
         </section>
