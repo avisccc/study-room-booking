@@ -17,6 +17,12 @@
         th { background: #eaf2ec; }
         a { color: #173f32; }
         button { border: 1px solid #aebfb4; border-radius: 8px; background: white; color: #173f32; padding: 8px 12px; font: inherit; cursor: pointer; white-space: nowrap; }
+        .opening-form { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; }
+        .opening-form label { display: grid; gap: 4px; }
+        .opening-form input, .opening-form select {
+            min-height: 43px; border: 1px solid #aebfb4; border-radius: 8px;
+            padding: 6px 8px; font: inherit; background: white; color: inherit;
+        }
         .error { color: #8b382a; }
     </style>
 </head>
@@ -48,6 +54,22 @@
                     {% endfor %}
                 </tbody>
             </table>
+            <h3>設定單日開放時段</h3>
+            <p>儲存後會更新該房間在所選日期的開放時段。</p>
+            <form class="opening-form" method="post" action="{{ url_for('update_room_opening_hours') }}">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <label>討論室
+                    <select name="name" required>
+                        {% for room in rooms %}
+                        <option value="{{ room.room }}">{{ room.room }}</option>
+                        {% endfor %}
+                    </select>
+                </label>
+                <label>日期 <input type="date" name="date" required></label>
+                <label>開始時間 <input type="time" name="start_time" step="3600" required></label>
+                <label>結束時間 <input type="time" name="end_time" step="3600" required></label>
+                <button type="submit">儲存時段</button>
+            </form>
             {% else %}
             <p>目前沒有討論室資料。</p>
             {% endif %}
@@ -58,7 +80,7 @@
             <h2>館員首頁</h2>
             <ul>
                 <li><a href="{{ url_for('admin_rooms') }}">管理討論室</a></li>
-                <li>管理開放時間</li>
+
                 <li>查看預約狀況</li>
                 <li>管理使用者違規紀錄</li>
             </ul>

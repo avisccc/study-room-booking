@@ -382,6 +382,60 @@ def set_room_status(db_path, room, active):
     return None
 
 
+def set_room_opening_hours(db_path, room, slot_date, start_time, end_time):
+    try:
+        start = datetime.fromisoformat(f"{slot_date}T{start_time}")
+        end = datetime.fromisoformat(f"{slot_date}T{end_time}")
+    except ValueError:
+        return "請輸入有效的日期與起訖時間。"
+    if (
+        start.date().isoformat() != slot_date
+        or start.strftime("%H:00") != start_time
+        or end.strftime("%H:00") != end_time
+        or start >= end
+    ):
+        return "請使用同一天的整點，結束時間須晚於開始時間。"
+    with closing(sqlite3.connect(db_path)) as connection, connection:
+        connection.execute("BEGIN IMMEDIATE")
+        now = local_now()
+        if start.date() < now.date():
+            return "請選擇今天或之後的日期。"
+        exists = connection.execute(
+            "SELECT room FROM schedule_slots WHERE room = ? UNION SELECT room FROM room_status WHERE room = ?",
+            (room, room),
+        ).fetchone()
+        if not exists:
+            return "找不到這間討論室。"
+        excluded = connection.execute(
+            """
+            SELECT 1 FROM reservations
+            WHERE room = ? AND slot_date = ? AND cancelled_at IS NULL
+              AND (slot_date > ? OR end_time > ?)
+              AND (start_time < ? OR end_time > ?)
+            LIMIT 1
+            """,
+            (room, slot_date, now.date().isoformat(), now.strftime("%H:%M"), start_time, end_time),
+        ).fetchone()
+        if excluded:
+            return "新的開放時間未涵蓋既有有效預約，無法儲存。"
+
+        demo_bookings = connection.execute(
+            "SELECT start_time, end_time FROM schedule_slots WHERE room = ? AND slot_date = ? AND reserved = 1",
+            (room, slot_date),
+        ).fetchall()
+        connection.execute("DELETE FROM schedule_slots WHERE room = ? AND slot_date = ?", (room, slot_date))
+        hour = timedelta(hours=1)
+        slots = []
+        while start < end:
+            next_start = start + hour
+            first, last = start.strftime("%H:%M"), next_start.strftime("%H:%M")
+            reserved = any(demo_start < last and first < demo_end for demo_start, demo_end in demo_bookings)
+            slots.append((room, slot_date, first, last, int(reserved)))
+            start = next_start
+        connection.executemany("INSERT INTO schedule_slots VALUES (?, ?, ?, ?, ?)", slots)
+    return None
+
+
 if __name__ == "__main__":
     import argparse
 

@@ -11,7 +11,7 @@ import json
 from weekly_schedule import (
     book_slot, cancel_reservation, init_schedule, local_now, local_today,
     reservations_for_student, reschedule_options, reschedule_reservation,
-    managed_rooms, set_room_status, slots_for_time_range, weekly_slots,
+    managed_rooms, set_room_opening_hours, set_room_status, slots_for_time_range, weekly_slots,
 )
 
 app = Flask(__name__)
@@ -230,6 +230,20 @@ def update_room_status():
     init_schedule(DB_PATH)
     error = set_room_status(DB_PATH, request.form.get("name", ""), active == "1")
     flash(error or "討論室狀態已更新。", "error" if error else "success")
+    return redirect(url_for("admin_rooms"))
+
+
+@app.post("/admin/rooms/opening-hours")
+def update_room_opening_hours():
+    if "username" not in session:
+        return redirect(url_for("home"))
+    if session.get("role") != "admin":
+        abort(403)
+
+    init_schedule(DB_PATH)
+    values = (request.form.get(key, "") for key in ("name", "date", "start_time", "end_time"))
+    error = set_room_opening_hours(DB_PATH, *values)
+    flash(error or "開放時段已更新。", "error" if error else "success")
     return redirect(url_for("admin_rooms"))
 
 
