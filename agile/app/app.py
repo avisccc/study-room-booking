@@ -7,7 +7,7 @@ from werkzeug.security import check_password_hash
 from flask import Flask, render_template, request, session, redirect, url_for
 import os
 
-from weekly_schedule import init_schedule, slots_for_time_range, weekly_slots
+from weekly_schedule import init_schedule, local_today, slots_for_time_range, weekly_slots
 
 app = Flask(__name__)
 CSRFProtect(app)
@@ -66,10 +66,16 @@ def dashboard():
         for key in ("date", "start_time", "end_time")
     }
     if not any(filters.values()):
-        return render_template("student.html", slots=weekly_slots(DB_PATH), filters=filters)
+        filters["date"] = local_today().isoformat()
+        show_week = request.args.get("view") == "week"
+        slots = weekly_slots(DB_PATH) if show_week else slots_for_time_range(DB_PATH, filters["date"])
+        return render_template("student.html", slots=slots, filters=filters, show_week=show_week)
 
     try:
         slot_date = date.fromisoformat(filters["date"])
+        if not filters["start_time"] and not filters["end_time"]:
+            slots = slots_for_time_range(DB_PATH, slot_date.isoformat())
+            return render_template("student.html", slots=slots, filters=filters, filtered=True)
         start = time.fromisoformat(filters["start_time"])
         end = time.fromisoformat(filters["end_time"])
         if (

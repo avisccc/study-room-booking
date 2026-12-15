@@ -27,6 +27,15 @@
             border: 1px solid #dbe5dd;
             border-radius: 14px;
         }
+        .schedule-views { display: flex; gap: 8px; margin-bottom: 16px; }
+        .schedule-views a {
+            padding: 5px 12px;
+            border: 1px solid #aebfb4;
+            border-radius: 8px;
+            color: #173f32;
+            text-decoration: none;
+        }
+        .schedule-views a[aria-current="true"] { background: #173f32; color: #fff; }
         .schedule-filter {
             display: flex;
             flex-wrap: wrap;
@@ -95,23 +104,26 @@
 
         <section class="panel">
             <h3>{{ '時段查詢結果' if filtered else '本週討論室時段' }}</h3>
+            <nav class="schedule-views" aria-label="時段顯示範圍">
+                <a href="{{ url_for('dashboard') }}"{% if not filtered and not show_week and not filter_error %} aria-current="true"{% endif %}>看今天</a>
+                <a href="{{ url_for('dashboard', view='week') }}"{% if show_week %} aria-current="true"{% endif %}>看本週</a>
+            </nav>
             <form class="schedule-filter" action="{{ url_for('dashboard') }}" method="get">
                 <label>日期
                     <input type="date" name="date" value="{{ filters.date }}" required>
                 </label>
                 <label>開始時間
-                    <input type="time" name="start_time" value="{{ filters.start_time }}" required>
+                    <input type="time" name="start_time" value="{{ filters.start_time }}">
                 </label>
                 <label>結束時間
-                    <input type="time" name="end_time" value="{{ filters.end_time }}" required>
+                    <input type="time" name="end_time" value="{{ filters.end_time }}">
                 </label>
                 <button type="submit">查詢</button>
-                <a href="{{ url_for('dashboard') }}">清除</a>
             </form>
             {% if filter_error %}
             <p class="filter-error" role="alert">{{ filter_error }}</p>
             {% elif not slots %}
-            <p>{{ '沒有符合條件的開放時段。' if filtered else '本週沒有開放時段。' }}</p>
+            <p>{{ '沒有符合條件的開放時段。' if filtered else ('本週沒有開放時段。' if show_week else '今天沒有開放時段。') }}</p>
             {% endif %}
             {% if slots %}
             <div class="table-wrap">

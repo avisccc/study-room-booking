@@ -5,8 +5,12 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 
+def local_today():
+    return datetime.now(ZoneInfo("Asia/Taipei")).date()
+
+
 def week_start():
-    today = datetime.now(ZoneInfo("Asia/Taipei")).date()
+    today = local_today()
     return today - timedelta(days=today.weekday())
 
 
@@ -26,7 +30,7 @@ def weekly_slots(db_path):
         ).fetchall()
 
 
-def slots_for_time_range(db_path, slot_date, start_time, end_time):
+def slots_for_time_range(db_path, slot_date, start_time="00:00", end_time="24:00"):
     with closing(sqlite3.connect(db_path)) as connection:
         connection.row_factory = sqlite3.Row
         return connection.execute(
