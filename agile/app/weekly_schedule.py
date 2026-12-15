@@ -141,19 +141,40 @@ def reservations_for_student(db_path, username):
 
 def reservation_error(connection, username, target, now, exclude_id=None):
     room, slot_date, start_time, end_time = target
-    slot = connection.execute(
-        """
-        SELECT reserved FROM schedule_slots
-        WHERE room = ? AND slot_date = ? AND start_time = ? AND end_time = ?
-        """,
-        (room, slot_date, start_time, end_time),
-    ).fetchone()
-    if slot is None:
-        return "找不到這個開放時段。"
-    start = datetime.fromisoformat(f"{slot_date}T{start_time}")
-    end = datetime.fromisoformat(f"{slot_date}T{end_time}")
-    if start <= now or end <= start:
+    try:
+        start = datetime.fromisoformat(f"{slot_date}T{start_time}")
+        end = datetime.fromisoformat(f"{slot_date}T{end_time}")
+    except ValueError:
+        return "請輸入有效的日期與起訖時間。"
+    if (
+        start.date().isoformat() != slot_date
+        or start.strftime("%H:00") != start_time
+        or end.strftime("%H:00") != end_time
+    ):
+        return "開始與結束時間必須是整點。"
+    if not timedelta(hours=1) <= end - start <= timedelta(hours=4):
+        return "每筆預約限 1～4 小時。"
+    if start <= now:
         return "請選擇尚未開始的有效時段。"
+
+    openings = connection.execute(
+        """
+        SELECT start_time, end_time FROM schedule_slots
+        WHERE room = ? AND slot_date = ? AND start_time < ? AND end_time > ?
+        ORDER BY start_time
+        """,
+        (room, slot_date, end_time, start_time),
+    )
+    covered_until = start_time
+    for opening_start, opening_end in openings:
+        if opening_start > covered_until:
+            break
+        covered_until = max(covered_until, opening_end)
+        if covered_until >= end_time:
+            break
+    if covered_until < end_time:
+        return "整段預約必須落在連續的開放時段內。"
+
     occupied = connection.execute(
         """
         SELECT 1 FROM reservations
@@ -195,7 +216,7 @@ def reservation_error(connection, username, target, now, exclude_id=None):
 
 
 def book_slot(db_path, username, room, slot_date, start_time, end_time):
-    """Reserve one exact opening. The lock covers conflict checks and insertion."""
+    """Reserve a continuous range of opening hours. The lock covers conflict checks and insertion."""
     with closing(sqlite3.connect(db_path)) as connection, connection:
         connection.execute("BEGIN IMMEDIATE")
         error = reservation_error(connection, username, (room, slot_date, start_time, end_time), local_now())

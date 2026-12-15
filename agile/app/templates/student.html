@@ -64,6 +64,16 @@
         th { background: #eaf2ec; }
         td { border-bottom: 1px solid #e3eae5; }
         tbody tr:last-child td { border-bottom: 0; }
+        .reserve-form { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; }
+        .reserve-form label { display: grid; gap: 3px; font-size: .85rem; }
+        .reserve-form input[type="time"] {
+            font: inherit;
+            min-height: 38px;
+            border: 1px solid #aebfb4;
+            border-radius: 8px;
+            padding: 5px 7px;
+            background: #fff;
+        }
         .date, .time { white-space: nowrap; font-variant-numeric: tabular-nums; }
         .status {
             display: inline-block;
@@ -212,12 +222,14 @@
                         <td><span class="status{% if slot.reserved or started %} reserved{% endif %}">{{ '已預約' if slot.reserved else ('已開始' if started else '可預約') }}</span></td>
                         <td>
                             {% if not slot.reserved and not started %}
-                            <form action="{{ url_for('create_reservation') }}" method="post">
+                            <form class="reserve-form" action="{{ url_for('create_reservation') }}" method="post">
                                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                                 <input type="hidden" name="room" value="{{ slot.room }}">
                                 <input type="hidden" name="date" value="{{ slot.slot_date }}">
                                 <input type="hidden" name="start_time" value="{{ slot.start_time }}">
-                                <input type="hidden" name="end_time" value="{{ slot.end_time }}">
+                                <label>結束時間
+                                    <input type="time" name="end_time" value="{{ slot.end_time }}" step="3600" required>
+                                </label>
                                 <button type="submit">預約</button>
                             </form>
                             {% else %}
