@@ -11,7 +11,7 @@ import json
 from weekly_schedule import (
     book_slot, cancel_reservation, init_schedule, local_now, local_today,
     reservations_for_student, reschedule_options, reschedule_reservation,
-    slots_for_time_range, weekly_slots,
+    managed_rooms, set_room_status, slots_for_time_range, weekly_slots,
 )
 
 app = Flask(__name__)
@@ -205,6 +205,32 @@ def admin_page():
         return "沒有權限進入管理員頁面", 403
 
     return render_template("admin.html")
+
+
+@app.get("/admin/rooms")
+def admin_rooms():
+    if "username" not in session:
+        return redirect(url_for("home"))
+    if session.get("role") != "admin":
+        abort(403)
+    init_schedule(DB_PATH)
+    return render_template("admin.html", rooms=managed_rooms(DB_PATH))
+
+
+@app.post("/admin/rooms/status")
+def update_room_status():
+    if "username" not in session:
+        return redirect(url_for("home"))
+    if session.get("role") != "admin":
+        abort(403)
+
+    active = request.form.get("active")
+    if active not in ("0", "1"):
+        abort(400)
+    init_schedule(DB_PATH)
+    error = set_room_status(DB_PATH, request.form.get("name", ""), active == "1")
+    flash(error or "討論室狀態已更新。", "error" if error else "success")
+    return redirect(url_for("admin_rooms"))
 
 
 # 登出功能
