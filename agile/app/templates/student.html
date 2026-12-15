@@ -102,11 +102,14 @@
         {% if my_bookings is defined %}
         <section class="panel">
             <h2>我的預約</h2>
+            {% for category, message in get_flashed_messages(with_categories=true) %}
+            <p class="{{ 'filter-error' if category == 'error' else '' }}" role="status">{{ message }}</p>
+            {% endfor %}
             {% if my_bookings %}
             <div class="table-wrap">
                 <table>
                     <thead>
-                        <tr><th>日期</th><th>討論室</th><th>時段</th><th>狀態</th></tr>
+                        <tr><th>日期</th><th>討論室</th><th>時段</th><th>狀態</th><th>操作</th></tr>
                     </thead>
                     <tbody>
                         {% for booking in my_bookings %}
@@ -114,7 +117,21 @@
                             <td class="date">{{ booking.slot_date }}</td>
                             <td>{{ booking.room }}</td>
                             <td class="time">{{ booking.start_time }}–{{ booking.end_time }}</td>
-                            <td><span class="status">已預約</span></td>
+                            <td><span class="status{% if booking.cancelled_at %} reserved{% endif %}">{{ '已取消' if booking.cancelled_at else '已預約' }}</span></td>
+                            <td>
+                                {% if not booking.cancelled_at and (booking.slot_date ~ 'T' ~ booking.start_time) > schedule_now %}
+                                <form action="{{ url_for('cancel_my_reservation') }}" method="post">
+                                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                    <input type="hidden" name="reservation_id" value="{{ booking.id }}">
+                                    <input type="hidden" name="room" value="{{ booking.room }}">
+                                    <input type="hidden" name="date" value="{{ booking.slot_date }}">
+                                    <input type="hidden" name="start_time" value="{{ booking.start_time }}">
+                                    <button type="submit">取消預約</button>
+                                </form>
+                                {% else %}
+                                <span aria-label="無可用操作">—</span>
+                                {% endif %}
+                            </td>
                         </tr>
                         {% endfor %}
                     </tbody>

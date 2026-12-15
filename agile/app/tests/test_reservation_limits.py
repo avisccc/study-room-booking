@@ -17,7 +17,8 @@ class ReservationLimitsTest(unittest.TestCase):
     def prepare(self, bookings, candidate):
         with closing(sqlite3.connect(self.db)) as connection, connection:
             connection.executemany(
-                "INSERT INTO reservations VALUES (?, ?, ?, ?, ?)",
+                """INSERT INTO reservations (room, slot_date, start_time, end_time, username)
+                   VALUES (?, ?, ?, ?, ?)""",
                 [(*slot, "student-a") for slot in bookings],
             )
             connection.execute(
