@@ -10,7 +10,8 @@ import json
 
 from weekly_schedule import (
     book_slot, cancel_reservation, init_schedule, local_now, local_today,
-    reservations_for_student, reschedule_reservation, slots_for_time_range, weekly_slots,
+    reservations_for_student, reschedule_options, reschedule_reservation,
+    slots_for_time_range, weekly_slots,
 )
 
 app = Flask(__name__)
@@ -139,11 +140,7 @@ def my_reservations():
     editing = next((row for row in reservations if row["id"] == edit_id and not row["cancelled_at"]), None)
     choices = []
     if editing:
-        earliest = (local_now() + timedelta(hours=3)).isoformat(timespec="seconds")
-        choices = [
-            slot for slot in weekly_slots(DB_PATH)
-            if not slot["reserved"] and f'{slot["slot_date"]}T{slot["start_time"]}:00' >= earliest
-        ]
+        choices = reschedule_options(DB_PATH, editing["id"], local_now() + timedelta(hours=3))
     return render_template("student.html", my_bookings=reservations, editing=editing, choices=choices)
 
 

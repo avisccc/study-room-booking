@@ -18,7 +18,7 @@ def week_start():
     return today - timedelta(days=today.weekday())
 
 
-def weekly_slots(db_path):
+def weekly_slots(db_path, *, exclude_id=None):
     monday = week_start()
     next_monday = monday + timedelta(days=7)
     with closing(sqlite3.connect(db_path)) as connection:
@@ -29,6 +29,7 @@ def weekly_slots(db_path):
                    (reserved OR EXISTS (
                        SELECT 1 FROM reservations
                        WHERE reservations.cancelled_at IS NULL
+                         AND (? IS NULL OR reservations.id != ?)
                          AND reservations.room = schedule_slots.room
                          AND reservations.slot_date = schedule_slots.slot_date
                          AND reservations.start_time < schedule_slots.end_time
@@ -38,8 +39,41 @@ def weekly_slots(db_path):
             WHERE slot_date >= ? AND slot_date < ?
             ORDER BY slot_date, room, start_time
             """,
-            (monday.isoformat(), next_monday.isoformat()),
+            (exclude_id, exclude_id, monday.isoformat(), next_monday.isoformat()),
         ).fetchall()
+
+
+def reschedule_options(db_path, reservation_id, earliest):
+    """List contiguous whole-hour options in this week's opening hours."""
+    hours = {}
+    for slot in weekly_slots(db_path, exclude_id=reservation_id):
+        if slot["reserved"]:
+            continue
+        day = slot["slot_date"]
+        start = datetime.fromisoformat(f'{day}T{slot["start_time"]}')
+        end = datetime.fromisoformat(f'{day}T{slot["end_time"]}')
+        hour = start.replace(minute=0, second=0, microsecond=0)
+        if hour < start:
+            hour += timedelta(hours=1)
+        while hour + timedelta(hours=1) <= end:
+            if hour >= earliest:
+                hours.setdefault((day, slot["room"]), set()).add(hour)
+            hour += timedelta(hours=1)
+
+    options = []
+    for (day, room), openings in sorted(hours.items()):
+        for start in sorted(openings):
+            for duration in range(1, 5):
+                if start + timedelta(hours=duration - 1) not in openings:
+                    break
+                end = start + timedelta(hours=duration)
+                if end.date() != start.date():
+                    break
+                options.append({
+                    "room": room, "slot_date": day,
+                    "start_time": start.strftime("%H:%M"), "end_time": end.strftime("%H:%M"),
+                })
+    return options
 
 
 def slots_for_time_range(db_path, slot_date, start_time="00:00", end_time="24:00"):
