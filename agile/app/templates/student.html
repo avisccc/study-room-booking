@@ -1,26 +1,252 @@
-
 <!DOCTYPE html>
 <html lang="zh-TW">
 <head>
     <meta charset="UTF-8">
-    <title>學生首頁</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <style>
+        * { box-sizing: border-box; }
+        body {
+            margin: 0;
+            background: #f2f6f3;
+            color: #20362e;
+            font: 1rem/1.6 system-ui, sans-serif;
+        }
+        .page-header {
+            background: #173f32;
+            color: #fff;
+            padding: 24px clamp(20px, 6vw, 72px);
+        }
+        h1 { margin: 0; font-size: clamp(1.25rem, 4vw, 1.65rem); }
+        main { width: min(960px, calc(100% - 32px)); margin: 32px auto; }
+        h2 { margin: 0 0 18px; font-size: 1.55rem; }
+        h3 { margin: 0 0 16px; font-size: 1.2rem; }
+        .panel {
+            margin-bottom: 20px;
+            padding: clamp(16px, 4vw, 28px);
+            background: #fff;
+            border: 1px solid #dbe5dd;
+            border-radius: 14px;
+        }
+        .schedule-views { display: flex; gap: 8px; margin-bottom: 16px; }
+        .schedule-views a {
+            padding: 5px 12px;
+            border: 1px solid #aebfb4;
+            border-radius: 8px;
+            color: #173f32;
+            text-decoration: none;
+        }
+        .schedule-views a[aria-current="true"] { background: #173f32; color: #fff; }
+        .schedule-filter {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: end;
+            gap: 12px;
+            margin-bottom: 20px;
+        }
+        .schedule-filter label {
+            display: grid;
+            gap: 4px;
+            flex: 1 1 120px;
+        }
+        .schedule-filter input {
+            width: 100%;
+            min-height: 42px;
+            padding: 6px 8px;
+            border: 1px solid #aebfb4;
+            border-radius: 8px;
+            font: inherit;
+        }
+        .schedule-filter a { color: #173f32; margin-bottom: 8px; }
+        .filter-error { color: #8b382a; }
+        .table-wrap { overflow-x: auto; }
+        table { width: 100%; border-collapse: collapse; text-align: left; }
+        th, td { padding: 14px 16px; }
+        th { background: #eaf2ec; }
+        td { border-bottom: 1px solid #e3eae5; }
+        tbody tr:last-child td { border-bottom: 0; }
+        .date, .time { white-space: nowrap; font-variant-numeric: tabular-nums; }
+        .status {
+            display: inline-block;
+            padding: 3px 11px;
+            border-radius: 999px;
+            background: #e2f3e8;
+            color: #16593c;
+            white-space: nowrap;
+            font-size: .875rem;
+            font-weight: 650;
+        }
+        .reserved { background: #f9e8e2; color: #8b382a; }
+        ul { margin: 0; padding-left: 22px; }
+        li + li { margin-top: 6px; }
+        button {
+            padding: 8px 18px;
+            border: 1px solid #aebfb4;
+            border-radius: 8px;
+            background: #fff;
+            color: #173f32;
+            font: inherit;
+            cursor: pointer;
+        }
+        button:hover { background: #eaf2ec; }
+        @media (max-width: 520px) {
+            main { margin-top: 20px; }
+            th, td { padding: 10px 8px; }
+            table { min-width: 360px; }
+        }
+    </style>
+    <title>{{ '我的預約' if my_bookings is defined else '學生首頁' }}</title>
 </head>
 <body>
-    <h1>討論室預約系統</h1>
-    <h2>學生首頁</h2>
+    <header class="page-header"><h1>討論室預約系統</h1></header>
+    <main>
+        {% if my_bookings is defined %}
+        <section class="panel">
+            <h2>我的預約</h2>
+            {% for category, message in get_flashed_messages(with_categories=true) %}
+            <p class="{{ 'filter-error' if category == 'error' else '' }}" role="status">{{ message }}</p>
+            {% endfor %}
+            {% if editing %}
+            <h3>修改預約</h3>
+            <p>原時段：{{ editing.room }}，{{ editing.slot_date }} {{ editing.start_time }}–{{ editing.end_time }}</p>
+            {% if choices %}
+            <form class="schedule-filter" action="{{ url_for('reschedule_my_reservation') }}" method="post">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <input type="hidden" name="reservation_id" value="{{ editing.id }}">
+                <label>本週可選的新時段
+                    <select name="target" required>
+                        {% for slot in choices %}
+                        <option value='{{ [slot.room, slot.slot_date, slot.start_time, slot.end_time] | tojson }}'>
+                            {{ slot.slot_date }} {{ slot.start_time }}–{{ slot.end_time }} {{ slot.room }}
+                        </option>
+                        {% endfor %}
+                    </select>
+                </label>
+                <button type="submit">確認修改</button>
+            </form>
+            {% else %}
+            <p>本週沒有可選的新時段。</p>
+            {% endif %}
+            <p><a href="{{ url_for('my_reservations') }}">回到預約清單</a></p>
+            {% endif %}
+            {% if my_bookings %}
+            <div class="table-wrap">
+                <table>
+                    <thead>
+                        <tr><th>日期</th><th>討論室</th><th>時段</th><th>狀態</th><th>操作</th></tr>
+                    </thead>
+                    <tbody>
+                        {% for booking in my_bookings %}
+                        <tr>
+                            <td class="date">{{ booking.slot_date }}</td>
+                            <td>{{ booking.room }}</td>
+                            <td class="time">{{ booking.start_time }}–{{ booking.end_time }}</td>
+                            <td><span class="status{% if booking.cancelled_at %} reserved{% endif %}">{{ '已取消' if booking.cancelled_at else '已預約' }}</span></td>
+                            <td>
+                                {% if not booking.cancelled_at and (booking.slot_date ~ 'T' ~ booking.start_time) > schedule_now %}
+                                <p><a href="{{ url_for('my_reservations', edit=booking.id) }}">修改預約</a></p>
+                                <form action="{{ url_for('cancel_my_reservation') }}" method="post">
+                                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                    <input type="hidden" name="reservation_id" value="{{ booking.id }}">
+                                    <input type="hidden" name="room" value="{{ booking.room }}">
+                                    <input type="hidden" name="date" value="{{ booking.slot_date }}">
+                                    <input type="hidden" name="start_time" value="{{ booking.start_time }}">
+                                    <button type="submit">取消預約</button>
+                                </form>
+                                {% else %}
+                                <span aria-label="無可用操作">—</span>
+                                {% endif %}
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            {% else %}
+            <p>目前沒有預約紀錄。</p>
+            {% endif %}
+            <p><a href="{{ url_for('dashboard') }}">回到周表</a></p>
+        </section>
+        {% else %}
+        <h2>學生首頁</h2>
 
-    <p>歡迎使用討論室預約系統！</p>
 
-    <h3>功能選單</h3>
-    <ul>
-        <li>查看可用討論室</li>
-        <li>預約討論室</li>
-        <li>查看我的預約</li>
-    </ul>
+        <section class="panel">
+            <h3>{{ '時段查詢結果' if filtered else '本週討論室時段' }}</h3>
+            <nav class="schedule-views" aria-label="時段顯示範圍">
+                <a href="{{ url_for('dashboard') }}"{% if not filtered and not show_week and not filter_error %} aria-current="true"{% endif %}>看今天</a>
+                <a href="{{ url_for('dashboard', view='week') }}"{% if show_week %} aria-current="true"{% endif %}>看本週</a>
+            </nav>
+            <form class="schedule-filter" action="{{ url_for('dashboard') }}" method="get">
+                <label>日期
+                    <input type="date" name="date" value="{{ filters.date }}" required>
+                </label>
+                <label>開始時間
+                    <input type="time" name="start_time" value="{{ filters.start_time }}">
+                </label>
+                <label>結束時間
+                    <input type="time" name="end_time" value="{{ filters.end_time }}">
+                </label>
+                <button type="submit">查詢</button>
+            </form>
+            {% for category, message in get_flashed_messages(with_categories=true) %}
+            <p class="{{ 'filter-error' if category == 'error' else '' }}" role="status">{{ message }}</p>
+            {% endfor %}
+            {% if filter_error %}
+            <p class="filter-error" role="alert">{{ filter_error }}</p>
+            {% elif not slots %}
+            <p>{{ '沒有符合條件的開放時段。' if filtered else ('本週沒有開放時段。' if show_week else '今天沒有開放時段。') }}</p>
+            {% endif %}
+            {% if slots %}
+            <div class="table-wrap">
+            <table>
+                <thead>
+                    <tr><th>日期</th><th>討論室</th><th>時段</th><th>狀態</th><th>操作</th></tr>
+                </thead>
+                <tbody>
+                    {% for slot in slots %}
+                    <tr>
+                        <td class="date">{{ slot.slot_date }}</td>
+                        <td>{{ slot.room }}</td>
+                        <td class="time">{{ slot.start_time }}–{{ slot.end_time }}</td>
+                        {% set started = (slot.slot_date ~ 'T' ~ slot.start_time) <= schedule_now %}
+                        <td><span class="status{% if slot.reserved or started %} reserved{% endif %}">{{ '已預約' if slot.reserved else ('已開始' if started else '可預約') }}</span></td>
+                        <td>
+                            {% if not slot.reserved and not started %}
+                            <form action="{{ url_for('create_reservation') }}" method="post">
+                                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                <input type="hidden" name="room" value="{{ slot.room }}">
+                                <input type="hidden" name="date" value="{{ slot.slot_date }}">
+                                <input type="hidden" name="start_time" value="{{ slot.start_time }}">
+                                <input type="hidden" name="end_time" value="{{ slot.end_time }}">
+                                <button type="submit">預約</button>
+                            </form>
+                            {% else %}
+                            <span aria-label="無可用操作">—</span>
+                            {% endif %}
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+            </div>
+            {% endif %}
+        </section>
 
-    <form action="/logout" method="POST">
-        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-        <button type="submit">登出</button>
-    </form>
+        <section class="panel">
+        <h3>功能選單</h3>
+        <ul>
+            <li>查看可用討論室</li>
+            <li>預約討論室</li>
+            <li><a href="{{ url_for('my_reservations') }}">查看我的預約</a></li>
+        </ul>
+        </section>
+
+        {% endif %}
+
+        <form action="/logout" method="POST">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <button type="submit">登出</button>
+        </form>
+    </main>
 </body>
 </html>
