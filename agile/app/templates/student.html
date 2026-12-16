@@ -64,16 +64,25 @@
         th { background: #eaf2ec; }
         td { border-bottom: 1px solid #e3eae5; }
         tbody tr:last-child td { border-bottom: 0; }
-        .reserve-form { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; }
-        .reserve-form label { display: grid; gap: 3px; font-size: .85rem; }
-        .reserve-form input[type="time"] {
-            font: inherit;
-            min-height: 38px;
-            border: 1px solid #aebfb4;
-            border-radius: 8px;
-            padding: 5px 7px;
-            background: #fff;
-        }
+        .weekly .book, .confirm-book { background: #18543f; color: white; border-color: #18543f; font-weight: 600; }
+        .weekly .book:hover, .confirm-book:hover { background: #103e30; }
+        .weekly .book { padding: 7px 17px; }
+        .weekly td:last-child,.weekly th:last-child { text-align: center; }
+        .weekly .status { white-space: nowrap; }
+        #booking { color: #173f32; border: 0; padding: 24px; width: min(430px, 94vw); border-radius: 18px; box-shadow: 0 18px 72px #09271e40; }
+        #booking::backdrop { background: #08281f80; }
+        #booking h2 { margin-bottom: 4px; overflow-wrap: anywhere; }
+        #booking p { margin: 0 0 18px; color: #48665b; }
+        #booking fieldset { border: none; margin: 0; padding: 0; min-width: 0; }
+        #booking legend { font-weight: 600; padding: 0 0 4px; }
+        #booking label { display: flex; align-items: center; gap: 10px; padding: 11px; border: 1px solid #cfddd4; border-radius: 9px; margin: 7px 0; cursor: pointer; }
+        #booking label:has(:checked) { border-color: #207453; background: #edf8f1; }
+        #booking input { accent-color: #18543f; }
+        #booking strong { margin-left: auto; font-variant-numeric: tabular-nums; }
+        #booking footer { display: flex; gap: 10px; margin-top: 19px; }
+        .confirm-book { flex: 1; }
+        #booking button:disabled { opacity: .6; cursor: wait; }
+        #booking small { color: #536c61; }
         .date, .time { white-space: nowrap; font-variant-numeric: tabular-nums; }
         .status {
             display: inline-block;
@@ -244,16 +253,10 @@
                         <td><span class="status{% if slot.reserved or started %} reserved{% endif %}">{{ '已預約' if slot.reserved else ('已開始' if started else '可預約') }}</span></td>
                         <td>
                             {% if not slot.reserved and not started %}
-                            <form class="reserve-form" action="{{ url_for('create_reservation') }}" method="post">
-                                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                                <input type="hidden" name="room" value="{{ slot.room }}">
-                                <input type="hidden" name="date" value="{{ slot.slot_date }}">
-                                <input type="hidden" name="start_time" value="{{ slot.start_time }}">
-                                <label>結束時間
-                                    <input type="time" name="end_time" value="{{ slot.end_time }}" step="3600" required>
-                                </label>
-                                <button type="submit">預約</button>
-                            </form>
+                            <button type="button" class="book" aria-haspopup="dialog"
+                                data-room="{{ slot.room }}" data-date="{{ slot.slot_date }}"
+                                data-start="{{ slot.start_time }}" data-end="{{ slot.end_time }}"
+                                aria-label="預約 {{ slot.room }} {{ slot.slot_date }} {{ slot.start_time }}">預約</button>
                             {% else %}
                             <span aria-label="無可用操作">—</span>
                             {% endif %}
@@ -263,6 +266,65 @@
                 </tbody>
             </table>
             </div>
+            <noscript>請開啟 JavaScript 以選擇預約時長。</noscript>
+            <dialog id="booking" aria-labelledby="booking-title">
+                <form method="post" action="{{ url_for('create_reservation') }}">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <input type="hidden" name="room">
+                    <input type="hidden" name="date">
+                    <input type="hidden" name="start_time">
+                    <h2 id="booking-title"></h2>
+                    <p id="booking-day"></p>
+                    <fieldset><legend>想預約多久？</legend><div id="lengths"></div></fieldset>
+                    <small>只列出目前查詢範圍內連續可用的時段，最長 4 小時。</small>
+                    <footer>
+                        <button type="button" id="back-to-slots">取消</button>
+                        <button type="submit" class="confirm-book">確認預約</button>
+                    </footer>
+                </form>
+            </dialog>
+            <script>
+            (() => {
+                const dialog = document.getElementById('booking');
+                const form = dialog.querySelector('form');
+                const lengths = document.getElementById('lengths');
+                const confirm = dialog.querySelector('.confirm-book');
+                const key = (room, date, time) => JSON.stringify([room, date, time]);
+                const openings = new Map();
+                document.querySelectorAll('.weekly .book').forEach(button => {
+                    const {room, date, start, end} = button.dataset;
+                    openings.set(key(room, date, start), end);
+                    button.addEventListener('click', () => {
+                        form.elements.namedItem('room').value = room;
+                        form.elements.namedItem('date').value = date;
+                        form.elements.namedItem('start_time').value = start;
+                        document.getElementById('booking-title').textContent = '預約 ' + room;
+                        document.getElementById('booking-day').textContent = date + '　' + start + ' 開始';
+                        lengths.replaceChildren();
+                        let next = start;
+                        for (let hours = 1; hours <= 4; hours++) {
+                            next = openings.get(key(room, date, next));
+                            if (!next) break;
+                            const label = document.createElement('label');
+                            const input = document.createElement('input');
+                            input.type = 'radio';
+                            input.name = 'end_time';
+                            input.value = next;
+                            input.required = true;
+                            input.checked = hours === 1;
+                            const range = document.createElement('strong');
+                            range.textContent = start + '–' + next;
+                            label.append(input, hours + ' 小時', range);
+                            lengths.append(label);
+                        }
+                        dialog.showModal();
+                    });
+                });
+                document.getElementById('back-to-slots').onclick = () => dialog.close();
+                form.onsubmit = () => { confirm.disabled = true; };
+                window.addEventListener('pageshow', () => { confirm.disabled = false; });
+            })();
+            </script>
             {% endif %}
         </section>
 
