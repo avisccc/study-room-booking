@@ -1,7 +1,7 @@
 
-import sqlite3
+from db_backend import connect, target
 from datetime import date, time, timedelta
-from pathlib import Path
+from contextlib import closing
 from flask_wtf.csrf import CSRFProtect
 from werkzeug.security import check_password_hash
 from flask import Flask, render_template, request, session, redirect, url_for, flash, abort
@@ -19,7 +19,7 @@ CSRFProtect(app)
 app.secret_key = os.environ["SECRET_KEY"]
 
 # 資料庫位置
-DB_PATH = Path(__file__).resolve().parent / "booking.db"
+DB_PATH = target()
 
 
 # 登入頁面
@@ -30,16 +30,10 @@ def home():
         password = request.form.get("password")
 
         # 連接資料庫
-        conn = sqlite3.connect(DB_PATH)
-        conn.row_factory = sqlite3.Row
-
-        # 查詢帳號
-        user = conn.execute(
-            "SELECT * FROM users WHERE username = ?",
-            (username,)
-        ).fetchone()
-
-        conn.close()
+        with closing(connect(DB_PATH, named=True)) as conn:
+            user = conn.execute(
+                "SELECT * FROM users WHERE username = ?", (username,)
+            ).fetchone()
 
         # 驗證密碼
         if user and check_password_hash(

@@ -1,6 +1,7 @@
+from db_fixture import isolated_db
 from contextlib import closing
 from pathlib import Path
-import sqlite3
+from db_backend import connect
 from tempfile import TemporaryDirectory
 import unittest
 
@@ -10,10 +11,10 @@ from weekly_schedule import book_slot, init_schedule, slots_for_time_range
 class ReservationDurationTest(unittest.TestCase):
     def setUp(self):
         directory = self.enterContext(TemporaryDirectory())
-        self.db = Path(directory) / "test.db"
+        self.db = isolated_db(self, Path(directory) / "test.db")
         self.day = "2099-04-01"
         init_schedule(self.db)
-        with closing(sqlite3.connect(self.db)) as db, db:
+        with closing(connect(self.db)) as db, db:
             db.executemany(
                 "INSERT INTO schedule_slots VALUES (?, ?, ?, ?, ?)",
                 [
@@ -40,5 +41,5 @@ class ReservationDurationTest(unittest.TestCase):
     def test_rejects_gaps_and_conflicts_without_creating_reservation(self):
         self.assertIn("開放時段", book_slot(self.db, "student", "B", self.day, "09:00", "12:00") or "")
         self.assertIn("已被預約", book_slot(self.db, "student", "C", self.day, "09:00", "12:00") or "")
-        with closing(sqlite3.connect(self.db)) as db:
+        with closing(connect(self.db)) as db:
             self.assertEqual(db.execute("SELECT COUNT(*) FROM reservations").fetchone()[0], 0)

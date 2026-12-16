@@ -1,8 +1,9 @@
+from db_fixture import isolated_db
 from contextlib import closing
 import os
 from pathlib import Path
 import re
-import sqlite3
+from db_backend import connect
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
@@ -16,10 +17,10 @@ from weekly_schedule import book_slot, init_schedule, slots_for_time_range
 class OpeningHoursTest(unittest.TestCase):
     def setUp(self):
         directory = self.enterContext(TemporaryDirectory())
-        self.db = Path(directory) / "test.db"
+        self.db = isolated_db(self, Path(directory) / "test.db")
         self.day = "2099-04-01"
         init_schedule(self.db)
-        with closing(sqlite3.connect(self.db)) as connection, connection:
+        with closing(connect(self.db)) as connection, connection:
             connection.execute("INSERT INTO schedule_slots VALUES ('A', ?, '10:00', '11:00', 0)", (self.day,))
         self.enterContext(patch.object(app, "DB_PATH", self.db))
         self.client = app.app.test_client()

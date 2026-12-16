@@ -1,8 +1,9 @@
+from db_fixture import isolated_db
 from contextlib import closing
 import os
 from pathlib import Path
 import re
-import sqlite3
+from db_backend import connect
 from tempfile import TemporaryDirectory
 import unittest
 
@@ -17,10 +18,10 @@ from weekly_schedule import book_slot, init_schedule
 class RoomManagementTest(unittest.TestCase):
     def setUp(self):
         temp = self.enterContext(TemporaryDirectory())
-        self.db = Path(temp) / "test.db"
+        self.db = isolated_db(self, Path(temp) / "test.db")
         self.day = "2099-04-01"
         init_schedule(self.db)
-        with closing(sqlite3.connect(self.db)) as db, db:
+        with closing(connect(self.db)) as db, db:
             db.executemany(
                 "INSERT INTO schedule_slots VALUES (?, ?, '13:00', '14:00', 0)",
                 [(room, self.day) for room in ("空房測試", "占用測試")],

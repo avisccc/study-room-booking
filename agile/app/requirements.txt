@@ -3,3 +3,4 @@ Flask
 Flask-WTF
 
 tzdata
+pg8000>=1.31.2,<2

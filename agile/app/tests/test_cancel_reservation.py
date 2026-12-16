@@ -1,9 +1,10 @@
+from db_fixture import isolated_db
 from contextlib import closing
 from datetime import datetime
 import os
 from pathlib import Path
 import re
-import sqlite3
+from db_backend import connect
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
@@ -18,11 +19,11 @@ class CancelReservationTest(unittest.TestCase):
     def setUp(self):
         directory = TemporaryDirectory()
         self.addCleanup(directory.cleanup)
-        database = Path(directory.name) / "schedule.db"
+        database = isolated_db(self, Path(directory.name) / "schedule.db")
         init_schedule(database)
         self.day = "2099-04-01"
         self.cancel_path = "/reservations/cancel"
-        with closing(sqlite3.connect(database)) as connection, connection:
+        with closing(connect(database)) as connection, connection:
             connection.executemany(
                 """INSERT INTO schedule_slots
                    (room, slot_date, start_time, end_time, reserved) VALUES (?, ?, ?, ?, 0)""",

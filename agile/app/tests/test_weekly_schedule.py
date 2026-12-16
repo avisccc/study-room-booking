@@ -1,15 +1,20 @@
+from tempfile import TemporaryDirectory
+from pathlib import Path
+from db_fixture import isolated_db
 import os
 import unittest
 from unittest.mock import patch
 
 # Flask reads SECRET_KEY when app.py is imported.
 with patch.dict(os.environ, {"SECRET_KEY": "weekly-schedule-test-only"}):
-    from app import app
+    import app
 
 
 class WeeklyScheduleTest(unittest.TestCase):
     def test_student_dashboard_shows_weekly_schedule(self):
-        with app.test_client() as client:
+        root = self.enterContext(TemporaryDirectory())
+        db = isolated_db(self, Path(root) / "schedule.db")
+        with patch.object(app, "DB_PATH", db), app.app.test_client() as client:
             with client.session_transaction() as session:
                 session["username"] = "test-student"
                 session["role"] = "student"

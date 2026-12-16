@@ -1,7 +1,8 @@
+from db_fixture import isolated_db
 from contextlib import closing
 import os
 from pathlib import Path
-import sqlite3
+from db_backend import connect
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
@@ -15,9 +16,9 @@ from weekly_schedule import init_schedule
 class AdminReservationQueryTest(unittest.TestCase):
     def setUp(self):
         temp = self.enterContext(TemporaryDirectory())
-        db = Path(temp) / "booking.db"
+        db = isolated_db(self, Path(temp) / "booking.db")
         init_schedule(db)
-        with closing(sqlite3.connect(db)) as connection, connection:
+        with closing(connect(db)) as connection, connection:
             connection.executemany(
                 """INSERT INTO reservations
                    (room, slot_date, start_time, end_time, username, cancelled_at)
