@@ -103,6 +103,12 @@
             th, td { padding: 10px 8px; }
             table { min-width: 360px; }
         }
+        .room-info { display: block; color: #476458; font-size: .875rem;
+                     line-height: 1.5; max-width: 18em; overflow-wrap: anywhere; }
+        .schedule-filter .room-options { flex: 1 0 100%; display: flex;
+            flex-wrap: wrap; gap: 12px; align-items: end; }
+        .room-options label:last-of-type { flex: 3 1 190px; }
+        .room-options input { min-width: 0; }
     </style>
     <title>{{ '我的預約' if my_bookings is defined else '學生首頁' }}</title>
 </head>
@@ -196,7 +202,16 @@
                 <label>結束時間
                     <input type="time" name="end_time" value="{{ filters.end_time }}">
                 </label>
-                <button type="submit">查詢</button>
+                <div class="room-options">
+                    <label>使用人數
+                        <input type="number" name="people" min="1" max="2147483647" placeholder="不限" value="{{ filters.people }}">
+                    </label>
+                    <label>需要的設備（選填）
+                        <input name="equipment" placeholder="例如 白板、投影機" value="{{ filters.equipment }}">
+                    </label>
+                    <button type="submit">查詢</button>
+                    <a href="{{ url_for('dashboard') }}">清除</a>
+                </div>
             </form>
             {% for category, message in get_flashed_messages(with_categories=true) %}
             <p class="{{ 'filter-error' if category == 'error' else '' }}" role="status">{{ message }}</p>
@@ -216,7 +231,11 @@
                     {% for slot in slots %}
                     <tr>
                         <td class="date">{{ slot.slot_date }}</td>
-                        <td>{{ slot.room }}</td>
+                        <td>
+                            <strong>{{ slot.room }}</strong>
+                            <span class="room-info">{% if slot.capacity %}可容納 {{ slot.capacity }} 人{% else %}容量未設定{% endif %}</span>
+                            <span class="room-info">{{ slot.equipment or '未列設備' }}</span>
+                        </td>
                         <td class="time">{{ slot.start_time }}–{{ slot.end_time }}</td>
                         {% set started = (slot.slot_date ~ 'T' ~ slot.start_time) <= schedule_now %}
                         <td><span class="status{% if slot.reserved or started %} reserved{% endif %}">{{ '已預約' if slot.reserved else ('已開始' if started else '可預約') }}</span></td>

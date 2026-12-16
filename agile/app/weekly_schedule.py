@@ -23,7 +23,7 @@ def weekly_slots(db_path, *, exclude_id=None):
     with closing(connect(db_path, named=True)) as connection:
         return connection.execute(
             """
-            SELECT room, slot_date, start_time, end_time,
+            SELECT room, slot_date, start_time, end_time, capacity, equipment,
                    (reserved = 1 OR EXISTS (
                        SELECT 1 FROM reservations
                        WHERE reservations.cancelled_at IS NULL
@@ -33,7 +33,7 @@ def weekly_slots(db_path, *, exclude_id=None):
                          AND reservations.start_time < schedule_slots.end_time
                          AND schedule_slots.start_time < reservations.end_time
                    )) AS reserved
-            FROM schedule_slots
+            FROM schedule_slots LEFT JOIN room_profiles USING (room)
             WHERE NOT EXISTS (
                 SELECT 1 FROM room_status
                 WHERE room_status.room = schedule_slots.room AND active = 0
@@ -81,7 +81,7 @@ def slots_for_time_range(db_path, slot_date, start_time="00:00", end_time="24:00
     with closing(connect(db_path, named=True)) as connection:
         return connection.execute(
             """
-            SELECT room, slot_date, start_time, end_time,
+            SELECT room, slot_date, start_time, end_time, capacity, equipment,
                    (reserved = 1 OR EXISTS (
                        SELECT 1 FROM reservations
                        WHERE reservations.cancelled_at IS NULL
@@ -90,7 +90,7 @@ def slots_for_time_range(db_path, slot_date, start_time="00:00", end_time="24:00
                          AND reservations.start_time < schedule_slots.end_time
                          AND schedule_slots.start_time < reservations.end_time
                    )) AS reserved
-            FROM schedule_slots
+            FROM schedule_slots LEFT JOIN room_profiles USING (room)
             WHERE NOT EXISTS (
                 SELECT 1 FROM room_status
                 WHERE room_status.room = schedule_slots.room AND active = 0
