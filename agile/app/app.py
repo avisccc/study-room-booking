@@ -1,10 +1,13 @@
 
 import sqlite3
+from datetime import date, time
 from pathlib import Path
 from flask_wtf.csrf import CSRFProtect
 from werkzeug.security import check_password_hash
 from flask import Flask, render_template, request, session, redirect, url_for
 import os
+
+from weekly_schedule import init_schedule, local_today, slots_for_time_range, weekly_slots
 
 app = Flask(__name__)
 CSRFProtect(app)
@@ -57,7 +60,41 @@ def dashboard():
     if session["role"] == "admin":
         return render_template("admin.html")
 
-    return render_template("student.html")
+    init_schedule(DB_PATH)
+    filters = {
+        key: request.args.get(key, "")
+        for key in ("date", "start_time", "end_time")
+    }
+    if not any(filters.values()):
+        filters["date"] = local_today().isoformat()
+        show_week = request.args.get("view") == "week"
+        slots = weekly_slots(DB_PATH) if show_week else slots_for_time_range(DB_PATH, filters["date"])
+        return render_template("student.html", slots=slots, filters=filters, show_week=show_week)
+
+    try:
+        slot_date = date.fromisoformat(filters["date"])
+        if not filters["start_time"] and not filters["end_time"]:
+            slots = slots_for_time_range(DB_PATH, slot_date.isoformat())
+            return render_template("student.html", slots=slots, filters=filters, filtered=True)
+        start = time.fromisoformat(filters["start_time"])
+        end = time.fromisoformat(filters["end_time"])
+        if (
+            filters["date"] != slot_date.isoformat()
+            or filters["start_time"] != start.isoformat(timespec="minutes")
+            or filters["end_time"] != end.isoformat(timespec="minutes")
+            or start >= end
+        ):
+            raise ValueError
+    except ValueError:
+        return render_template(
+            "student.html", slots=[], filters=filters,
+            filter_error="請選擇日期和起訖時間，結束時間必須晚於開始時間。",
+        ), 400
+
+    slots = slots_for_time_range(
+        DB_PATH, filters["date"], filters["start_time"], filters["end_time"]
+    )
+    return render_template("student.html", slots=slots, filters=filters, filtered=True)
 
 
 @app.route("/admin")
