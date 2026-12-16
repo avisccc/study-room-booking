@@ -8,7 +8,7 @@ from flask import Flask, render_template, request, session, redirect, url_for, f
 import os
 
 from weekly_schedule import (
-    book_slot, init_schedule, local_now, local_today,
+    book_slot, cancel_reservation, init_schedule, local_now, local_today,
     reservations_for_student, slots_for_time_range, weekly_slots,
 )
 
@@ -135,6 +135,28 @@ def my_reservations():
     init_schedule(DB_PATH)
     reservations = reservations_for_student(DB_PATH, username)
     return render_template("student.html", my_bookings=reservations)
+
+
+@app.post("/reservations/cancel")
+def cancel_my_reservation():
+    username = session.get("username")
+    if not username:
+        return redirect(url_for("home"))
+    if session.get("role") != "student":
+        abort(403)
+
+    init_schedule(DB_PATH)
+    found, error = cancel_reservation(
+        DB_PATH, username, request.form.get("room", ""), request.form.get("date", ""),
+        request.form.get("start_time", ""), request.form.get("reservation_id"),
+    )
+    if not found:
+        abort(403)
+    if error:
+        flash(error, "error")
+    else:
+        flash("預約已取消。", "success")
+    return redirect(url_for("my_reservations"))
 
 
 @app.route("/admin")

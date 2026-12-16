@@ -28,7 +28,8 @@ def weekly_slots(db_path):
             SELECT room, slot_date, start_time, end_time,
                    (reserved OR EXISTS (
                        SELECT 1 FROM reservations
-                       WHERE reservations.room = schedule_slots.room
+                       WHERE reservations.cancelled_at IS NULL
+                         AND reservations.room = schedule_slots.room
                          AND reservations.slot_date = schedule_slots.slot_date
                          AND reservations.start_time < schedule_slots.end_time
                          AND schedule_slots.start_time < reservations.end_time
@@ -49,7 +50,8 @@ def slots_for_time_range(db_path, slot_date, start_time="00:00", end_time="24:00
             SELECT room, slot_date, start_time, end_time,
                    (reserved OR EXISTS (
                        SELECT 1 FROM reservations
-                       WHERE reservations.room = schedule_slots.room
+                       WHERE reservations.cancelled_at IS NULL
+                         AND reservations.room = schedule_slots.room
                          AND reservations.slot_date = schedule_slots.slot_date
                          AND reservations.start_time < schedule_slots.end_time
                          AND schedule_slots.start_time < reservations.end_time
@@ -74,15 +76,32 @@ def init_schedule(db_path, *, demo=False):
                 PRIMARY KEY (room, slot_date, start_time)
             )
         """)
+        connection.execute("BEGIN IMMEDIATE")
+        columns = connection.execute("PRAGMA table_info(reservations)").fetchall()
+        legacy = bool(columns) and not any(column[1] == "cancelled_at" for column in columns)
+        if legacy:
+            connection.execute("ALTER TABLE reservations RENAME TO reservations_before_cancellation")
         connection.execute("""
             CREATE TABLE IF NOT EXISTS reservations (
+                id INTEGER PRIMARY KEY,
                 room TEXT NOT NULL,
                 slot_date TEXT NOT NULL,
                 start_time TEXT NOT NULL,
                 end_time TEXT NOT NULL,
                 username TEXT NOT NULL,
-                PRIMARY KEY (room, slot_date, start_time)
+                cancelled_at TEXT
             )
+        """)
+        if legacy:
+            connection.execute("""
+                INSERT INTO reservations (room, slot_date, start_time, end_time, username)
+                SELECT room, slot_date, start_time, end_time, username
+                FROM reservations_before_cancellation
+            """)
+            connection.execute("DROP TABLE reservations_before_cancellation")
+        connection.execute("""
+            CREATE UNIQUE INDEX IF NOT EXISTS reservations_active_slot
+            ON reservations (room, slot_date, start_time) WHERE cancelled_at IS NULL
         """)
         if demo:
             monday = week_start()
@@ -111,7 +130,7 @@ def reservations_for_student(db_path, username):
         connection.row_factory = sqlite3.Row
         return connection.execute(
             """
-            SELECT room, slot_date, start_time, end_time
+            SELECT id, room, slot_date, start_time, end_time, cancelled_at
             FROM reservations
             WHERE username = ?
             ORDER BY slot_date DESC, start_time DESC, room
@@ -141,7 +160,8 @@ def book_slot(db_path, username, room, slot_date, start_time, end_time):
         occupied = connection.execute(
             """
             SELECT 1 FROM reservations
-            WHERE room = ? AND slot_date = ? AND start_time < ? AND ? < end_time
+            WHERE cancelled_at IS NULL
+              AND room = ? AND slot_date = ? AND start_time < ? AND ? < end_time
             UNION ALL
             SELECT 1 FROM schedule_slots
             WHERE room = ? AND slot_date = ? AND reserved = 1
@@ -161,7 +181,7 @@ def book_slot(db_path, username, room, slot_date, start_time, end_time):
                 ELSE 0 END
             ), 0)
             FROM reservations
-            WHERE username = ?
+            WHERE username = ? AND cancelled_at IS NULL
               AND (slot_date > ? OR (slot_date = ? AND end_time > ?))
             """,
             (
@@ -179,6 +199,31 @@ def book_slot(db_path, username, room, slot_date, start_time, end_time):
             (room, slot_date, start_time, end_time, username),
         )
     return None
+
+
+def cancel_reservation(db_path, username, room, slot_date, start_time, reservation_id):
+    with closing(sqlite3.connect(db_path)) as connection, connection:
+        connection.execute("BEGIN IMMEDIATE")
+        row = connection.execute(
+            """
+            SELECT id, slot_date, start_time
+            FROM reservations
+            WHERE username = ? AND room = ? AND slot_date = ? AND start_time = ?
+              AND cancelled_at IS NULL AND (? IS NULL OR id = ?)
+            """,
+            (username, room, slot_date, start_time, reservation_id, reservation_id),
+        ).fetchone()
+        if row is None:
+            return False, "找不到可以取消的預約。"
+        now = local_now()
+        start = datetime.fromisoformat(f"{row[1]}T{row[2]}")
+        if start - now < timedelta(hours=3):
+            return True, "距開始時間至少 3 小時才能取消預約。"
+        connection.execute(
+            "UPDATE reservations SET cancelled_at = ? WHERE id = ?",
+            (now.isoformat(timespec="seconds"), row[0]),
+        )
+    return True, None
 
 
 if __name__ == "__main__":
