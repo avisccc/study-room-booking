@@ -103,8 +103,13 @@
             th, td { padding: 10px 8px; }
             table { min-width: 360px; }
         }
-        .room-info { display: block; color: #476458; font-size: .875rem;
-                     line-height: 1.5; max-width: 18em; overflow-wrap: anywhere; }
+        .weekly th, .weekly .capacity { white-space: nowrap; }
+        .weekly .capacity { text-align: center; }
+        .weekly .room, .weekly .equipment { min-width: 6em; overflow-wrap: anywhere; }
+        @media (max-width: 960px) {
+            .weekly th, .weekly td { padding: 12px 7px; }
+            .weekly { font-size: .9rem; }
+        }
         .schedule-filter .room-options { flex: 1 0 100%; display: flex;
             flex-wrap: wrap; gap: 12px; align-items: end; }
         .room-options label:last-of-type { flex: 3 1 190px; }
@@ -223,19 +228,17 @@
             {% endif %}
             {% if slots %}
             <div class="table-wrap">
-            <table>
+            <table class="weekly">
                 <thead>
-                    <tr><th>日期</th><th>討論室</th><th>時段</th><th>狀態</th><th>操作</th></tr>
+                    <tr><th>日期</th><th>討論室</th><th class="capacity">容納人數</th><th>設備</th><th>時段</th><th>狀態</th><th>操作</th></tr>
                 </thead>
                 <tbody>
                     {% for slot in slots %}
                     <tr>
                         <td class="date">{{ slot.slot_date }}</td>
-                        <td>
-                            <strong>{{ slot.room }}</strong>
-                            <span class="room-info">{% if slot.capacity %}可容納 {{ slot.capacity }} 人{% else %}容量未設定{% endif %}</span>
-                            <span class="room-info">{{ slot.equipment or '未列設備' }}</span>
-                        </td>
+                        <td class="room"><strong>{{ slot.room }}</strong></td>
+                        <td class="capacity">{{ (slot.capacity|string ~ ' 人') if slot.capacity else '未設定' }}</td>
+                        <td class="equipment">{{ slot.equipment or '未列設備' }}</td>
                         <td class="time">{{ slot.start_time }}–{{ slot.end_time }}</td>
                         {% set started = (slot.slot_date ~ 'T' ~ slot.start_time) <= schedule_now %}
                         <td><span class="status{% if slot.reserved or started %} reserved{% endif %}">{{ '已預約' if slot.reserved else ('已開始' if started else '可預約') }}</span></td>

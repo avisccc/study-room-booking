@@ -44,7 +44,9 @@ class ScheduleFilterTest(unittest.TestCase):
             with client.session_transaction() as session:
                 session.update(username="student", role="student")
             page = client.get("/dashboard?view=week").get_data(as_text=True)
-            for text in ("可容納 6 人", "白板、投影機", "容量未設定"):
+            for text in ('<th class="capacity">容納人數</th><th>設備</th>',
+                         '<td class="capacity">6 人</td>', '<td class="equipment">白板、投影機</td>',
+                         '<td class="capacity">未設定</td>', '<td class="equipment">未列設備</td>'):
                 self.assertIn(text, page)
             query = dict(date=week_start().isoformat(), start_time="10:00",
                          end_time="11:00", people="6", equipment="白板，投影機")
