@@ -1,15 +1,16 @@
 
 import sqlite3
-from datetime import date, time
+from datetime import date, time, timedelta
 from pathlib import Path
 from flask_wtf.csrf import CSRFProtect
 from werkzeug.security import check_password_hash
 from flask import Flask, render_template, request, session, redirect, url_for, flash, abort
 import os
+import json
 
 from weekly_schedule import (
     book_slot, cancel_reservation, init_schedule, local_now, local_today,
-    reservations_for_student, slots_for_time_range, weekly_slots,
+    reservations_for_student, reschedule_reservation, slots_for_time_range, weekly_slots,
 )
 
 app = Flask(__name__)
@@ -134,7 +135,16 @@ def my_reservations():
 
     init_schedule(DB_PATH)
     reservations = reservations_for_student(DB_PATH, username)
-    return render_template("student.html", my_bookings=reservations)
+    edit_id = request.args.get("edit", type=int)
+    editing = next((row for row in reservations if row["id"] == edit_id and not row["cancelled_at"]), None)
+    choices = []
+    if editing:
+        earliest = (local_now() + timedelta(hours=3)).isoformat(timespec="seconds")
+        choices = [
+            slot for slot in weekly_slots(DB_PATH)
+            if not slot["reserved"] and f'{slot["slot_date"]}T{slot["start_time"]}:00' >= earliest
+        ]
+    return render_template("student.html", my_bookings=reservations, editing=editing, choices=choices)
 
 
 @app.post("/reservations/cancel")
@@ -156,6 +166,36 @@ def cancel_my_reservation():
         flash(error, "error")
     else:
         flash("預約已取消。", "success")
+    return redirect(url_for("my_reservations"))
+
+
+@app.post("/reservations/reschedule")
+def reschedule_my_reservation():
+    username = session.get("username")
+    if not username:
+        return redirect(url_for("home"))
+    if session.get("role") != "student":
+        abort(403)
+
+    reservation_id = request.form.get("reservation_id", type=int)
+    if "target" in request.form:
+        try:
+            target = json.loads(request.form["target"])
+        except ValueError:
+            abort(400)
+        if not isinstance(target, list) or len(target) != 4 or not all(isinstance(value, str) for value in target):
+            abort(400)
+    else:
+        target = tuple(request.form.get(key, "") for key in ("room", "date", "start_time", "end_time"))
+
+    init_schedule(DB_PATH)
+    found, error = reschedule_reservation(DB_PATH, username, reservation_id, target)
+    if not found:
+        abort(403)
+    if error:
+        flash(error, "error")
+    else:
+        flash("預約已修改。", "success")
     return redirect(url_for("my_reservations"))
 
 

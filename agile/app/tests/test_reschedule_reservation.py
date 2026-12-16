@@ -1,0 +1,68 @@
+from contextlib import closing
+from datetime import datetime
+import os
+from pathlib import Path
+import re
+import sqlite3
+from tempfile import TemporaryDirectory
+import unittest
+from unittest.mock import patch
+
+with patch.dict(os.environ, {"SECRET_KEY": "reschedule-test-only"}):
+    import app
+
+from weekly_schedule import init_schedule
+
+
+class RescheduleReservationTest(unittest.TestCase):
+    def setUp(self):
+        directory = self.enterContext(TemporaryDirectory())
+        self.database = Path(directory) / "schedule.db"
+        self.day = "2099-04-01"
+        init_schedule(self.database)
+        with closing(sqlite3.connect(self.database)) as db, db:
+            db.executemany(
+                """INSERT INTO schedule_slots
+                   (room, slot_date, start_time, end_time, reserved)
+                   VALUES (?, ?, ?, ?, 0)""",
+                [(room, self.day, "13:00", "14:00") for room in ("原討論室", "空閒討論室", "占用討論室")],
+            )
+            db.executemany(
+                """INSERT INTO reservations (room, slot_date, start_time, end_time, username)
+                   VALUES (?, ?, ?, ?, ?)""",
+                [
+                    ("原討論室", self.day, "13:00", "14:00", "student-a"),
+                    ("占用討論室", self.day, "13:00", "14:00", "student-b"),
+                ],
+            )
+        self.enterContext(patch.object(app, "DB_PATH", self.database))
+        self.enterContext(patch("weekly_schedule.local_now", return_value=datetime(2099, 4, 1, 9)))
+        self.client = app.app.test_client()
+        with self.client.session_transaction() as session:
+            session.update(username="student-a", role="student")
+
+    def reschedule(self, new_room):
+        page = self.client.get("/reservations/mine").get_data(as_text=True)
+        token = re.search(r'name="csrf_token" value="([^"]+)"', page)
+        self.assertIsNotNone(token)
+        return self.client.post("/reservations/reschedule", data={
+            "reservation_id": "1", "room": new_room, "date": self.day,
+            "start_time": "13:00", "end_time": "14:00", "csrf_token": token.group(1),
+        }, follow_redirects=True)
+
+    def active_room(self):
+        with closing(sqlite3.connect(self.database)) as db:
+            return db.execute(
+                "SELECT room FROM reservations WHERE id = 1 AND cancelled_at IS NULL"
+            ).fetchone()[0]
+
+    def test_move_to_available_slot_updates_reservation(self):
+        response = self.reschedule("空閒討論室")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(self.active_room(), "空閒討論室")
+
+    def test_occupied_target_preserves_original_reservation(self):
+        response = self.reschedule("占用討論室")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(self.active_room(), "原討論室")
+        self.assertIn("已被預約", response.get_data(as_text=True))
