@@ -11,7 +11,8 @@ class PostgresTest(unittest.TestCase):
         from db_fixture import isolated_db
         from database import init_db
         from weekly_schedule import init_schedule, book_slot
-        import app
+        with patch.dict(os.environ, SECRET_KEY="test-only"):
+            import app
 
         url = isolated_db(self, None)
         with patch.dict(os.environ, DATABASE_URL=url, STUDENT_PASSWORD="test-only",

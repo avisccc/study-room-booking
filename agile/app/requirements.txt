@@ -3,3 +3,4 @@ Flask
 Flask-WTF
 
 tzdata
+psycopg[binary]>=3.2,<4

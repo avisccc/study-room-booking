@@ -1,6 +1,7 @@
+from db_fixture import isolated_db
 from contextlib import closing
 from pathlib import Path
-import sqlite3
+from db_backend import connect
 from tempfile import TemporaryDirectory
 import unittest
 
@@ -11,11 +12,11 @@ class ReservationLimitsTest(unittest.TestCase):
     def setUp(self):
         directory = TemporaryDirectory()
         self.addCleanup(directory.cleanup)
-        self.db = Path(directory.name) / "schedule.db"
+        self.db = isolated_db(self, Path(directory.name) / "schedule.db")
         init_schedule(self.db)
 
     def prepare(self, bookings, candidate):
-        with closing(sqlite3.connect(self.db)) as connection, connection:
+        with closing(connect(self.db)) as connection, connection:
             connection.executemany(
                 """INSERT INTO reservations (room, slot_date, start_time, end_time, username)
                    VALUES (?, ?, ?, ?, ?)""",

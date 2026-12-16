@@ -1,9 +1,10 @@
+from db_fixture import isolated_db
 from contextlib import closing
 from datetime import datetime
 import os
 from pathlib import Path
 import re
-import sqlite3
+from db_backend import connect
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
@@ -17,10 +18,10 @@ from weekly_schedule import init_schedule
 class RescheduleReservationTest(unittest.TestCase):
     def setUp(self):
         directory = self.enterContext(TemporaryDirectory())
-        self.database = Path(directory) / "schedule.db"
+        self.database = isolated_db(self, Path(directory) / "schedule.db")
         self.day = "2099-04-01"
         init_schedule(self.database)
-        with closing(sqlite3.connect(self.database)) as db, db:
+        with closing(connect(self.database)) as db, db:
             db.executemany(
                 """INSERT INTO schedule_slots
                    (room, slot_date, start_time, end_time, reserved)
@@ -51,7 +52,7 @@ class RescheduleReservationTest(unittest.TestCase):
         }, follow_redirects=True)
 
     def active_room(self):
-        with closing(sqlite3.connect(self.database)) as db:
+        with closing(connect(self.database)) as db:
             return db.execute(
                 "SELECT room FROM reservations WHERE id = 1 AND cancelled_at IS NULL"
             ).fetchone()[0]

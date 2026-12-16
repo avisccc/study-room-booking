@@ -1,3 +1,4 @@
+from db_fixture import isolated_db
 import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -13,7 +14,7 @@ from weekly_schedule import init_schedule, week_start
 class ScheduleFilterTest(unittest.TestCase):
     def test_filters_slots_by_date_and_time(self):
         with TemporaryDirectory() as directory:
-            database = Path(directory) / "schedule.db"
+            database = isolated_db(self, Path(directory) / "schedule.db")
             init_schedule(database, demo=True)
 
             with patch.object(app, "DB_PATH", database), app.app.test_client() as client:
