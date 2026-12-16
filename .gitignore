@@ -166,3 +166,6 @@ Thumbs.db
 
 # Claude Code 的個人設定
 .claude/settings.local.json
+# Python 快取
+__pycache__/
+.pytest_cache/
