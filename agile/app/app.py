@@ -4,10 +4,10 @@ from datetime import date, time
 from pathlib import Path
 from flask_wtf.csrf import CSRFProtect
 from werkzeug.security import check_password_hash
-from flask import Flask, render_template, request, session, redirect, url_for
+from flask import Flask, render_template, request, session, redirect, url_for, flash, abort
 import os
 
-from weekly_schedule import init_schedule, local_today, slots_for_time_range, weekly_slots
+from weekly_schedule import book_slot, init_schedule, local_now, local_today, slots_for_time_range, weekly_slots
 
 app = Flask(__name__)
 CSRFProtect(app)
@@ -95,6 +95,30 @@ def dashboard():
         DB_PATH, filters["date"], filters["start_time"], filters["end_time"]
     )
     return render_template("student.html", slots=slots, filters=filters, filtered=True)
+
+
+@app.context_processor
+def schedule_clock():
+    return {"schedule_now": local_now().isoformat(timespec="minutes")}
+
+
+@app.post("/reservations")
+def create_reservation():
+    if "username" not in session:
+        return redirect(url_for("home"))
+    if session.get("role") != "student":
+        abort(403)
+
+    room, slot_date, start_time, end_time = (
+        request.form.get(key, "") for key in ("room", "date", "start_time", "end_time")
+    )
+    init_schedule(DB_PATH)
+    error = book_slot(DB_PATH, session["username"], room, slot_date, start_time, end_time)
+    if error:
+        flash(error, "error")
+    else:
+        flash("預約成功。", "success")
+    return redirect(url_for("dashboard", date=slot_date) if slot_date else url_for("dashboard"))
 
 
 @app.route("/admin")
