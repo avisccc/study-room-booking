@@ -36,7 +36,10 @@ def weekly_slots(db_path, *, exclude_id=None):
                          AND schedule_slots.start_time < reservations.end_time
                    )) AS reserved
             FROM schedule_slots
-            WHERE slot_date >= ? AND slot_date < ?
+            WHERE NOT EXISTS (
+                SELECT 1 FROM room_status
+                WHERE room_status.room = schedule_slots.room AND active = 0
+            ) AND slot_date >= ? AND slot_date < ?
             ORDER BY slot_date, room, start_time
             """,
             (exclude_id, exclude_id, monday.isoformat(), next_monday.isoformat()),
@@ -91,7 +94,10 @@ def slots_for_time_range(db_path, slot_date, start_time="00:00", end_time="24:00
                          AND schedule_slots.start_time < reservations.end_time
                    )) AS reserved
             FROM schedule_slots
-            WHERE slot_date = ? AND start_time >= ? AND end_time <= ?
+            WHERE NOT EXISTS (
+                SELECT 1 FROM room_status
+                WHERE room_status.room = schedule_slots.room AND active = 0
+            ) AND slot_date = ? AND start_time >= ? AND end_time <= ?
             ORDER BY room, start_time
             """,
             (slot_date, start_time, end_time),
@@ -136,6 +142,12 @@ def init_schedule(db_path, *, demo=False):
         connection.execute("""
             CREATE UNIQUE INDEX IF NOT EXISTS reservations_active_slot
             ON reservations (room, slot_date, start_time) WHERE cancelled_at IS NULL
+        """)
+        connection.execute("""
+            CREATE TABLE IF NOT EXISTS room_status (
+                room TEXT PRIMARY KEY,
+                active INTEGER NOT NULL CHECK (active IN (0, 1))
+            )
         """)
         if demo:
             monday = week_start()
@@ -190,6 +202,12 @@ def reservation_error(connection, username, target, now, exclude_id=None):
         return "每筆預約限 1～4 小時。"
     if start <= now:
         return "請選擇尚未開始的有效時段。"
+
+    inactive = connection.execute(
+        "SELECT 1 FROM room_status WHERE room = ? AND active = 0", (room,),
+    ).fetchone()
+    if inactive:
+        return "這間討論室已停用。"
 
     openings = connection.execute(
         """
@@ -318,6 +336,104 @@ def reschedule_reservation(db_path, username, reservation_id, target):
             (*target, reservation_id),
         )
     return True, None
+
+
+def managed_rooms(db_path):
+    with closing(sqlite3.connect(db_path)) as connection:
+        connection.row_factory = sqlite3.Row
+        return connection.execute(
+            """
+            SELECT rooms.room, COALESCE(room_status.active, 1) AS active
+            FROM (SELECT room FROM schedule_slots UNION SELECT room FROM room_status) AS rooms
+            LEFT JOIN room_status ON room_status.room = rooms.room
+            ORDER BY rooms.room
+            """
+        ).fetchall()
+
+
+def set_room_status(db_path, room, active):
+    with closing(sqlite3.connect(db_path)) as connection, connection:
+        connection.execute("BEGIN IMMEDIATE")
+        exists = connection.execute(
+            "SELECT room FROM schedule_slots WHERE room = ? UNION SELECT room FROM room_status WHERE room = ?",
+            (room, room),
+        ).fetchone()
+        if not exists:
+            return "找不到這間討論室。"
+        if not active:
+            now = local_now()
+            occupied = connection.execute(
+                """
+                SELECT 1 FROM reservations WHERE room = ? AND cancelled_at IS NULL
+                AND (slot_date > ? OR (slot_date = ? AND end_time > ?))
+                LIMIT 1
+                """,
+                (room, now.date().isoformat(), now.date().isoformat(), now.strftime("%H:%M")),
+            ).fetchone()
+            if occupied:
+                return "這間討論室仍有有效預約，無法停用。"
+        connection.execute(
+            """
+            INSERT INTO room_status (room, active) VALUES (?, ?)
+            ON CONFLICT(room) DO UPDATE SET active = excluded.active
+            """,
+            (room, int(active)),
+        )
+    return None
+
+
+def set_room_opening_hours(db_path, room, slot_date, start_time, end_time):
+    try:
+        start = datetime.fromisoformat(f"{slot_date}T{start_time}")
+        end = datetime.fromisoformat(f"{slot_date}T{end_time}")
+    except ValueError:
+        return "請輸入有效的日期與起訖時間。"
+    if (
+        start.date().isoformat() != slot_date
+        or start.strftime("%H:00") != start_time
+        or end.strftime("%H:00") != end_time
+        or start >= end
+    ):
+        return "請使用同一天的整點，結束時間須晚於開始時間。"
+    with closing(sqlite3.connect(db_path)) as connection, connection:
+        connection.execute("BEGIN IMMEDIATE")
+        now = local_now()
+        if start.date() < now.date():
+            return "請選擇今天或之後的日期。"
+        exists = connection.execute(
+            "SELECT room FROM schedule_slots WHERE room = ? UNION SELECT room FROM room_status WHERE room = ?",
+            (room, room),
+        ).fetchone()
+        if not exists:
+            return "找不到這間討論室。"
+        excluded = connection.execute(
+            """
+            SELECT 1 FROM reservations
+            WHERE room = ? AND slot_date = ? AND cancelled_at IS NULL
+              AND (slot_date > ? OR end_time > ?)
+              AND (start_time < ? OR end_time > ?)
+            LIMIT 1
+            """,
+            (room, slot_date, now.date().isoformat(), now.strftime("%H:%M"), start_time, end_time),
+        ).fetchone()
+        if excluded:
+            return "新的開放時間未涵蓋既有有效預約，無法儲存。"
+
+        demo_bookings = connection.execute(
+            "SELECT start_time, end_time FROM schedule_slots WHERE room = ? AND slot_date = ? AND reserved = 1",
+            (room, slot_date),
+        ).fetchall()
+        connection.execute("DELETE FROM schedule_slots WHERE room = ? AND slot_date = ?", (room, slot_date))
+        hour = timedelta(hours=1)
+        slots = []
+        while start < end:
+            next_start = start + hour
+            first, last = start.strftime("%H:%M"), next_start.strftime("%H:%M")
+            reserved = any(demo_start < last and first < demo_end for demo_start, demo_end in demo_bookings)
+            slots.append((room, slot_date, first, last, int(reserved)))
+            start = next_start
+        connection.executemany("INSERT INTO schedule_slots VALUES (?, ?, ?, ?, ?)", slots)
+    return None
 
 
 if __name__ == "__main__":
