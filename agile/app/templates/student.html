@@ -94,11 +94,38 @@
             table { min-width: 360px; }
         }
     </style>
-    <title>學生首頁</title>
+    <title>{{ '我的預約' if my_bookings is defined else '學生首頁' }}</title>
 </head>
 <body>
     <header class="page-header"><h1>討論室預約系統</h1></header>
     <main>
+        {% if my_bookings is defined %}
+        <section class="panel">
+            <h2>我的預約</h2>
+            {% if my_bookings %}
+            <div class="table-wrap">
+                <table>
+                    <thead>
+                        <tr><th>日期</th><th>討論室</th><th>時段</th><th>狀態</th></tr>
+                    </thead>
+                    <tbody>
+                        {% for booking in my_bookings %}
+                        <tr>
+                            <td class="date">{{ booking.slot_date }}</td>
+                            <td>{{ booking.room }}</td>
+                            <td class="time">{{ booking.start_time }}–{{ booking.end_time }}</td>
+                            <td><span class="status">已預約</span></td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            {% else %}
+            <p>目前沒有預約紀錄。</p>
+            {% endif %}
+            <p><a href="{{ url_for('dashboard') }}">回到周表</a></p>
+        </section>
+        {% else %}
         <h2>學生首頁</h2>
 
 
@@ -169,9 +196,11 @@
         <ul>
             <li>查看可用討論室</li>
             <li>預約討論室</li>
-            <li>查看我的預約</li>
+            <li><a href="{{ url_for('my_reservations') }}">查看我的預約</a></li>
         </ul>
         </section>
+
+        {% endif %}
 
         <form action="/logout" method="POST">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">

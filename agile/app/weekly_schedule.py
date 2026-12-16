@@ -106,6 +106,20 @@ def init_schedule(db_path, *, demo=False):
             )
 
 
+def reservations_for_student(db_path, username):
+    with closing(sqlite3.connect(db_path)) as connection:
+        connection.row_factory = sqlite3.Row
+        return connection.execute(
+            """
+            SELECT room, slot_date, start_time, end_time
+            FROM reservations
+            WHERE username = ?
+            ORDER BY slot_date DESC, start_time DESC, room
+            """,
+            (username,),
+        ).fetchall()
+
+
 def book_slot(db_path, username, room, slot_date, start_time, end_time):
     """Reserve one exact opening. The lock covers conflict checks and insertion."""
     with closing(sqlite3.connect(db_path)) as connection, connection:
