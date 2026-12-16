@@ -147,6 +147,12 @@ def init_schedule(db_path, *, demo=False):
                 active INTEGER NOT NULL CHECK (active IN (0, 1))
             )
         """)
+        connection.execute("""
+            CREATE TABLE IF NOT EXISTS room_profiles (
+                room TEXT PRIMARY KEY, capacity INTEGER NOT NULL CHECK(capacity > 0),
+                equipment TEXT NOT NULL
+            )
+        """)
         if demo:
             monday = week_start()
             demo_slots = [
@@ -339,9 +345,10 @@ def managed_rooms(db_path):
     with closing(connect(db_path, named=True)) as connection:
         return connection.execute(
             """
-            SELECT rooms.room, COALESCE(room_status.active, 1) AS active
+            SELECT rooms.room, COALESCE(room_status.active, 1) AS active, profile.capacity, profile.equipment
             FROM (SELECT room FROM schedule_slots UNION SELECT room FROM room_status) AS rooms
             LEFT JOIN room_status ON room_status.room = rooms.room
+            LEFT JOIN room_profiles profile ON profile.room = rooms.room
             ORDER BY rooms.room
             """
         ).fetchall()
@@ -453,3 +460,32 @@ if __name__ == "__main__":
     parser.add_argument("--demo", action="store_true")
     args = parser.parse_args()
     init_schedule(target(), demo=args.demo)
+
+
+def save_room(db_path, original, name, capacity, equipment):
+    name = name.strip()
+    if not name:
+        return "請輸入討論室名稱。"
+    if not capacity.isascii() or not capacity.isdecimal() or len(capacity) > 10 or not 1 <= int(capacity) <= 2147483647:
+        return "容量須為正整數（最大 2147483647）。"
+    tags = equipment.replace("，", ",").replace("、", ",").split(",")
+    labels = "、".join(dict.fromkeys(tag.strip() for tag in tags if tag.strip()))
+    with closing(connect(db_path)) as db, db:
+        lock_write(db)
+        rooms = {r[0] for r in db.execute("""
+            SELECT room FROM room_status UNION SELECT room FROM schedule_slots
+            UNION SELECT room FROM reservations UNION SELECT room FROM room_profiles
+        """)}
+        if original and original not in rooms:
+            return "找不到原討論室，請重新整理。"
+        if name != original and name in rooms:
+            return "討論室名稱已存在。"
+        if original and original != name:
+            for table in ("room_status", "schedule_slots", "reservations", "room_profiles"):
+                db.execute(f"UPDATE {table} SET room = ? WHERE room = ?", (name, original))
+        db.execute("INSERT INTO room_status VALUES (?, 1) ON CONFLICT DO NOTHING", (name,))
+        db.execute("""
+            INSERT INTO room_profiles(room, capacity, equipment) VALUES (?, ?, ?)
+            ON CONFLICT(room) DO UPDATE SET capacity = excluded.capacity, equipment = excluded.equipment
+        """, (name, int(capacity), labels))
+    return None

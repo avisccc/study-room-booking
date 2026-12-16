@@ -9,7 +9,7 @@ import os
 import json
 
 from weekly_schedule import (
-    book_slot, cancel_reservation, init_schedule, local_now, local_today,
+    save_room, book_slot, cancel_reservation, init_schedule, local_now, local_today,
     reservations_for_student, reschedule_options, reschedule_reservation,
     reservations_for_admin, managed_rooms, set_room_opening_hours, set_room_status, slots_for_time_range, weekly_slots,
 )
@@ -209,6 +209,19 @@ def admin_rooms():
         abort(403)
     init_schedule(DB_PATH)
     return render_template("admin.html", rooms=managed_rooms(DB_PATH))
+
+
+@app.post("/admin/rooms/profile")
+def update_room_profile():
+    if "username" not in session:
+        return redirect(url_for("home"))
+    if session.get("role") != "admin":
+        abort(403)
+    init_schedule(DB_PATH)
+    values = (request.form.get(k, "") for k in ("original", "name", "capacity", "equipment"))
+    error = save_room(DB_PATH, *values)
+    flash(error or "討論室資料已儲存。", "error" if error else "success")
+    return redirect(url_for("admin_rooms"))
 
 
 @app.post("/admin/rooms/status")
