@@ -66,3 +66,27 @@ class RoomManagementTest(unittest.TestCase):
         self.role_is_admin = False
         self.sign_in("student")
         self.assertEqual(self.deactivate("空房測試").status_code, 403)
+
+    def save(self, name, capacity="4", original="", role="admin"):
+        self.sign_in(role)
+        path = "/admin/rooms" if role == "admin" else "/dashboard"
+        page = self.client.get(path).get_data(as_text=True)
+        token = re.search(r'name="csrf_token" value="([^"]+)"', page)
+        return self.client.post("/admin/rooms/profile", data={
+            "name": name, "capacity": capacity, "original": original,
+            "equipment": "白板，投影機,白板", "csrf_token": token.group(1),
+        }, follow_redirects=True)
+
+    def test_create_room_and_validate_profile(self):
+        self.assertIn("白板、投影機", self.save("新房").get_data(as_text=True))
+        self.assertIn("名稱已存在", self.save("新房").get_data(as_text=True))
+        self.assertIn("正整數", self.save("錯誤", "0").get_data(as_text=True))
+
+    def test_rename_preserves_booking(self):
+        self.assertIn("新名稱", self.save("新名稱", original="占用測試").get_data(as_text=True))
+        with closing(connect(self.db)) as db:
+            self.assertEqual(db.execute("SELECT room FROM reservations").fetchone()[0], "新名稱")
+        self.assertIn("已被預約", book_slot(self.db, "b", "新名稱", self.day, "13:00", "14:00"))
+
+    def test_student_cannot_create_room(self):
+        self.assertEqual(self.save("禁止", role="student").status_code, 403)
