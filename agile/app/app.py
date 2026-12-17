@@ -1,3 +1,4 @@
+from attendance import finish, refresh_visible
 
 from db_backend import connect, target
 from datetime import date, time, timedelta
@@ -74,12 +75,20 @@ def dashboard():
     tags = equipment.replace("，", "、").replace(",", "、").split("、")
     required = {tag.strip().casefold() for tag in tags if tag.strip()}
 
-    def display(slots, **options):
-        matches = [
+    def matching(slots):
+        return [
             slot for slot in slots
             if (not people or (slot["capacity"] or 0) >= int(people))
             and required.issubset((slot["equipment"] or "").casefold().split("、"))
         ]
+
+    def display(slots, **options):
+        matches = matching(slots)
+        if refresh_visible(DB_PATH, matches, local_now):
+            slots = weekly_slots(DB_PATH) if options.get("show_week") else slots_for_time_range(
+                DB_PATH, date.fromisoformat(filters["date"]).isoformat(),
+                filters["start_time"] or "00:00", filters["end_time"] or "24:00")
+            matches = matching(slots)
         return render_template("student.html", slots=matches, filters=filters, **options)
 
     if not any(filters.values()):
@@ -270,6 +279,20 @@ def update_room_opening_hours():
     error = set_room_opening_hours(DB_PATH, *values)
     flash(error or "開放時段已更新。", "error" if error else "success")
     return redirect(url_for("admin_rooms"))
+
+
+@app.post("/admin/reservations/<int:reservation_id>/finish")
+def admin_finish(reservation_id):
+    if not session.get("username"):
+        return redirect(url_for("home"))
+    if session.get("role") != "admin":
+        abort(403)
+    init_schedule(DB_PATH)
+    error = finish(DB_PATH, reservation_id, session["username"], local_now)
+    flash(error or "已完成使用。", "error" if error else "success")
+    filters = {key: request.args[key] for key in ("date", "room", "start_time", "end_time")
+               if key in request.args}
+    return redirect(url_for("admin_reservations", **filters))
 
 
 @app.post("/admin/reservations/<int:reservation_id>/check-in")

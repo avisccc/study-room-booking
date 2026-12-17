@@ -71,7 +71,13 @@
                             <td>{{ booking.username }}</td>
                             <td>
                             {% if booking.cancelled_at %}已取消
+                            {% elif booking.outcome %}{{ booking.outcome }} · {{ booking.recorded_at[11:19] }}<br><small>{{ booking.reason }}</small>
                             {% elif booking.checked_at %}已報到 · {{ booking.checked_at[11:19] }}
+                            <form method="post" action="{{ url_for('admin_finish', reservation_id=booking.id, **filters) }}"
+                                  onsubmit="return confirm('確認提前結束這筆預約？')">
+                                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                <button type="submit">提前結束</button>
+                            </form>
                             {% elif booking.in_window %}
                             <form method="post" action="{{ url_for('admin_check_in', reservation_id=booking.id, **filters) }}">
                                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">

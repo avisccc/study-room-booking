@@ -200,9 +200,9 @@
                             <td class="date">{{ booking.slot_date }}</td>
                             <td>{{ booking.room }}</td>
                             <td class="time">{{ booking.start_time }}–{{ booking.end_time }}</td>
-                            <td><span class="status{% if booking.cancelled_at %} reserved{% endif %}">{{ '已取消' if booking.cancelled_at else '已報到' if booking.checked_at else '已預約' }}</span></td>
+                            <td><span class="status{% if booking.cancelled_at %} reserved{% endif %}">{{ '已取消' if booking.cancelled_at else booking.outcome or ('已報到' if booking.checked_at else '已預約') }}</span></td>
                             <td>
-                                {% if not booking.cancelled_at and (booking.slot_date ~ 'T' ~ booking.start_time) > schedule_now %}
+                                {% if not booking.cancelled_at and not booking.outcome and (booking.slot_date ~ 'T' ~ booking.start_time) > schedule_now %}
                                 <p><a href="{{ url_for('my_reservations', edit=booking.id) }}">修改預約</a></p>
                                 <form action="{{ url_for('cancel_my_reservation') }}" method="post">
                                     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
