@@ -24,6 +24,7 @@ def migrate(source, url):
         data = {name: old.execute(f"SELECT {cols} FROM {name}").fetchall()
                 for name, cols in TABLES.items()}
         optional = {
+            "weekly_hours": "room, weekday, start_time, end_time, since_day",
             "room_profiles": "room, capacity, equipment",
             "check_ins": "reservation_id, checked_at, staff",
             "reservation_outcomes": "booking_id, outcome, recorded_at, reason, actor",

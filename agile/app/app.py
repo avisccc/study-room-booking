@@ -12,7 +12,7 @@ import os
 import json
 
 from weekly_schedule import (
-    check_in, save_room, book_slot, cancel_reservation, init_schedule, local_now, local_today,
+    set_weekly, weekly_rules, check_in, save_room, book_slot, cancel_reservation, init_schedule, local_now, local_today,
     reservations_for_student, reschedule_options, reschedule_reservation,
     reservations_for_admin, managed_rooms, set_room_opening_hours, set_room_status, slots_for_time_range, weekly_slots,
 )
@@ -179,7 +179,14 @@ def my_reservations():
                    if any(slot[key] != editing[key] for key in fields)]
     elif edit_id is not None:
         flash("這筆預約目前無法修改，請確認狀態與時間。", "error")
-    return render_template("student.html", my_bookings=reservations, editing=editing,
+    view = request.args.get("view", "all")
+    if editing or view not in ("current", "history"):
+        view = "all"
+    current = [r for r in reservations if not r["cancelled_at"] and not r["outcome"]]
+    history = [r for r in reservations if r["cancelled_at"] or r["outcome"]]
+    groups = {"all": reservations, "current": current, "history": history}
+    return render_template("student.html", my_bookings=groups[view], editing=editing,
+                           booking_view=view, groups=groups,
                            choices=choices, editable=editable)
 
 
@@ -254,7 +261,23 @@ def admin_rooms():
     if session.get("role") != "admin":
         abort(403)
     init_schedule(DB_PATH)
-    return render_template("admin.html", rooms=managed_rooms(DB_PATH))
+    return render_template("admin.html", rooms=managed_rooms(DB_PATH), rules=weekly_rules(DB_PATH))
+
+
+@app.post("/admin/rooms/weekly")
+def update_weekly():
+    if not session.get("username"):
+        return redirect(url_for("home"))
+    if session.get("role") != "admin":
+        abort(403)
+    init_schedule(DB_PATH)
+    form = request.form
+    remove = form.get("action") == "remove"
+    error = set_weekly(DB_PATH, form.get("name"), form.getlist("weekday"),
+                       form.get("start_time"), form.get("end_time"), remove)
+    message = "已移除每週設定，單日時段仍保留。" if remove else "已儲存每週時段，單日設定優先。"
+    flash(error or message, "error" if error else "success")
+    return redirect(url_for("admin_rooms"))
 
 
 @app.post("/admin/rooms/profile")

@@ -114,8 +114,11 @@
             </table>
         </section>
         <section class="panel desk" id="hours">
+            {% include "_weekly_hours.html" %}
+        </section>
+        <section class="panel desk">
             <h2>設定單日開放時段</h2>
-            <p>儲存後會更新該房間在所選日期的開放時段。</p>
+            <p>單日設定優先於每週規則，包含先前已排定的日期。其他日期不受影響。</p>
             <form class="opening-form" method="post" action="{{ url_for('update_room_opening_hours') }}">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                 <label>討論室

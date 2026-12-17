@@ -224,6 +224,11 @@
             .weekly .times td{padding:10px}
         }
         @media(max-width:370px){.study{display:none}}
+        .booking-tabs{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 18px}
+        .booking-tabs a{padding:9px 12px;border-radius:9px;background:#edf5f1;color:#174334;text-decoration:none;font-size:14px}
+        .booking-tabs a[aria-current]{color:white;background:#17634e}
+        .penalty-note{display:block;color:#983b2c;font-size:13px;margin-top:4px}
+        @media(max-width:420px){.booking-tabs a{padding:9px 6px;font-size:13px}}
     </style>
     {% include "_student_style.html" %}
     <title>{{ '我的預約' if my_bookings is defined else '學生首頁' }}</title>
@@ -234,6 +239,11 @@
         {% if my_bookings is defined %}
         <section class="panel records">
             <h2>我的預約</h2>
+            <nav class="booking-tabs" aria-label="預約紀錄篩選">
+                {% for key, label in [('all','全部'),('current','目前預約'),('history','歷史紀錄')] %}
+                <a href="{{ url_for('my_reservations', view=key) }}"{% if booking_view == key %} aria-current="page"{% endif %}>{{ label }} {{ groups[key]|length }}</a>
+                {% endfor %}
+            </nav>
             {% for category, message in get_flashed_messages(with_categories=true) %}
             {% if category == "success" %}
             <div class="booking-toast" role="status"><span aria-hidden="true">✓</span>{{ message }}<button type="button" aria-label="關閉提示">×</button></div>
@@ -261,7 +271,7 @@
                             <td class="date">{{ booking.slot_date }}</td>
                             <td>{{ booking.room }}</td>
                             <td class="time">{{ booking.start_time }}–{{ booking.end_time }}</td>
-                            <td><span class="status{% if booking.cancelled_at %} inactive{% elif booking.outcome == "未到場" %} absent{% elif booking.outcome %} finished{% endif %}">{{ '已取消' if booking.cancelled_at else booking.outcome or ('已報到' if booking.checked_at else '已預約') }}</span></td>
+                            <td><span class="status{% if booking.cancelled_at %} inactive{% elif booking.outcome == "未到場" %} absent{% elif booking.outcome %} finished{% endif %}">{{ '已取消' if booking.cancelled_at else booking.outcome or ('已報到' if booking.checked_at else '已預約') }}</span>{% if booking.penalty %}<small class="penalty-note">當次記點 +{{ booking.penalty }}</small>{% endif %}</td>
                             <td>
                                 {% if booking.id in editable %}
                                 <a class="edit" href="{{ url_for('my_reservations', edit=booking.id) }}">修改預約</a>
@@ -287,7 +297,7 @@
                 </table>
             </div>
             {% else %}
-            <p>目前沒有預約紀錄。</p>
+            <p>{{ '目前沒有歷史紀錄。' if booking_view == 'history' else '目前沒有預約紀錄。' }}</p>
             {% endif %}
 
         </section>
