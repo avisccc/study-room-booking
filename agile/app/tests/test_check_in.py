@@ -68,3 +68,38 @@ class CheckInTest(unittest.TestCase):
         self.assertIn("已取消", self.submit().text)
         with closing(connect(self.db)) as db:
             self.assertEqual(db.execute("SELECT COUNT(*) FROM check_ins").fetchone()[0], 0)
+
+    def test_scoped_no_show_once(self):
+        with closing(connect(self.db)) as db, db:
+            db.execute("""INSERT INTO reservations
+                (id, room, slot_date, start_time, end_time, username)
+                VALUES (2, 'B', '2099-01-01', '09:00', '10:00', 'other')""")
+        url = "/admin/reservations?date=2099-01-01&room=A"
+        self.clock.return_value = datetime(2099, 1, 1, 9, 10)
+        self.assertNotIn("未到場", self.client.get(url).text)
+        self.clock.return_value = datetime(2099, 1, 1, 9, 10, 1)
+        for _ in range(2):
+            self.assertIn("未到場", self.client.get(url).text)
+        with closing(connect(self.db)) as db:
+            rows = db.execute("SELECT username, points, recorded_at FROM no_show_points").fetchall()
+            self.assertEqual([tuple(r) for r in rows], [("student1", 1, "2099-01-01T09:10:01")])
+
+    def test_auto_finish_at_end(self):
+        self.submit()
+        self.clock.return_value = datetime(2099, 1, 1, 10)
+        self.login("student", "student1")
+        self.assertIn("已完成", self.client.get("/reservations/mine").text)
+
+    def test_early_finish_requires_staff_and_check_in(self):
+        def finish():
+            return self.client.post("/admin/reservations/1/finish",
+                                    data={"csrf_token": self.token}, follow_redirects=True)
+        self.assertIn("尚未報到", finish().text)
+        self.submit()
+        self.login("student", "student1")
+        self.assertEqual(finish().status_code, 403)
+        self.login("admin", "staff")
+        self.assertIn("已完成", finish().text)
+        self.assertIn("已結束", finish().text)
+        with closing(connect(self.db)) as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM reservation_outcomes").fetchone()[0], 1)
