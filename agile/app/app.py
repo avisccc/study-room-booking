@@ -9,7 +9,7 @@ import os
 import json
 
 from weekly_schedule import (
-    save_room, book_slot, cancel_reservation, init_schedule, local_now, local_today,
+    check_in, save_room, book_slot, cancel_reservation, init_schedule, local_now, local_today,
     reservations_for_student, reschedule_options, reschedule_reservation,
     reservations_for_admin, managed_rooms, set_room_opening_hours, set_room_status, slots_for_time_range, weekly_slots,
 )
@@ -270,6 +270,20 @@ def update_room_opening_hours():
     error = set_room_opening_hours(DB_PATH, *values)
     flash(error or "開放時段已更新。", "error" if error else "success")
     return redirect(url_for("admin_rooms"))
+
+
+@app.post("/admin/reservations/<int:reservation_id>/check-in")
+def admin_check_in(reservation_id):
+    if not session.get("username"):
+        return redirect(url_for("home"))
+    if session.get("role") != "admin":
+        abort(403)
+    init_schedule(DB_PATH)
+    error = check_in(DB_PATH, reservation_id, request.form.get("owner"), session["username"])
+    flash(error or "報到成功。", "error" if error else "success")
+    filters = {key: request.args[key] for key in ("date", "room", "start_time", "end_time")
+               if key in request.args}
+    return redirect(url_for("admin_reservations", **filters))
 
 
 @app.get("/admin/reservations")

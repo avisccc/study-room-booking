@@ -142,6 +142,13 @@ def init_schedule(db_path, *, demo=False):
             ON reservations (room, slot_date, start_time) WHERE cancelled_at IS NULL
         """)
         connection.execute("""
+            CREATE TABLE IF NOT EXISTS check_ins (
+                reservation_id INTEGER PRIMARY KEY REFERENCES reservations(id),
+                checked_at TEXT NOT NULL,
+                staff TEXT NOT NULL
+            )
+        """)
+        connection.execute("""
             CREATE TABLE IF NOT EXISTS room_status (
                 room TEXT PRIMARY KEY,
                 active INTEGER NOT NULL CHECK (active IN (0, 1))
@@ -179,8 +186,8 @@ def reservations_for_student(db_path, username):
     with closing(connect(db_path, named=True)) as connection:
         return connection.execute(
             """
-            SELECT id, room, slot_date, start_time, end_time, cancelled_at
-            FROM reservations
+            SELECT id, room, slot_date, start_time, end_time, cancelled_at, checked_at
+            FROM reservations LEFT JOIN check_ins ON reservation_id = id
             WHERE username = ?
             ORDER BY slot_date DESC, start_time DESC, room
             """,
@@ -439,18 +446,51 @@ def set_room_opening_hours(db_path, room, slot_date, start_time, end_time):
     return None
 
 
+def in_check_in_window(day, start_time, now):
+    start = datetime.fromisoformat(day + "T" + start_time)
+    return start <= now <= start + timedelta(minutes=10)
+
+
+def check_in(db_path, reservation_id, owner, staff):
+    with closing(connect(db_path, named=True)) as db, db:
+        lock_write(db)
+        row = db.execute("""
+            SELECT slot_date, start_time, username, cancelled_at, checked_at
+            FROM reservations LEFT JOIN check_ins ON reservation_id = id
+            WHERE id = ?
+        """, (reservation_id,)).fetchone()
+        if not row:
+            return "找不到預約。"
+        if row["cancelled_at"]:
+            return "已取消的預約不能報到。"
+        if row["checked_at"]:
+            return "已報到，不可重複辦理。"
+        if not owner or row["username"] != owner:
+            return "請確認預約者本人到場。"
+        now = local_now()
+        if not in_check_in_window(row["slot_date"], row["start_time"], now):
+            return "目前不在報到時間內。"
+        db.execute("""
+            INSERT INTO check_ins (reservation_id, checked_at, staff) VALUES (?, ?, ?)
+        """, (reservation_id, now.isoformat(), staff))
+    return None
+
+
 def reservations_for_admin(db_path, day, room, start_time, end_time):
     with closing(connect(db_path, named=True)) as connection:
-        return connection.execute(
+        rows = connection.execute(
             """
-            SELECT room, start_time, end_time, username, cancelled_at
-            FROM reservations
+            SELECT id, room, start_time, end_time, username, cancelled_at, checked_at
+            FROM reservations LEFT JOIN check_ins ON reservation_id = id
             WHERE slot_date = ? AND (? = '' OR room = ?)
               AND (? = '' OR (start_time < ? AND end_time > ?))
             ORDER BY start_time, room, id
             """,
             (day, room, room, start_time, end_time, start_time),
         ).fetchall()
+    now = local_now()
+    return [dict(row, in_window=in_check_in_window(day, row["start_time"], now))
+            for row in rows]
 
 
 if __name__ == "__main__":
