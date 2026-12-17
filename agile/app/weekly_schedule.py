@@ -1,3 +1,4 @@
+from notifications import init_mail, booking_notice, reminders
 from penalties import refresh
 from attendance import init_attendance, settle
 from db_backend import connect, target, is_pg, lock_write
@@ -151,6 +152,7 @@ def init_schedule(db_path, *, demo=False):
             )
         """)
         init_attendance(connection)
+        init_mail(connection)
         connection.execute("""
             CREATE TABLE IF NOT EXISTS room_status (
                 room TEXT PRIMARY KEY,
@@ -296,10 +298,11 @@ def book_slot(db_path, username, room, slot_date, start_time, end_time):
         if error:
             return error
 
-        connection.execute(
-            "INSERT INTO reservations (room, slot_date, start_time, end_time, username) VALUES (?, ?, ?, ?, ?)",
+        key = connection.execute(
+            "INSERT INTO reservations (room, slot_date, start_time, end_time, username) VALUES (?, ?, ?, ?, ?) RETURNING id",
             (room, slot_date, start_time, end_time, username),
-        )
+        ).fetchone()[0]
+        booking_notice(connection, key, "預約成立")
     return None
 
 
@@ -325,6 +328,7 @@ def cancel_reservation(db_path, username, room, slot_date, start_time, reservati
             "UPDATE reservations SET cancelled_at = ? WHERE id = ?",
             (now.isoformat(timespec="seconds"), row[0]),
         )
+        booking_notice(connection, row[0], "預約取消")
     return True, None
 
 
@@ -356,6 +360,7 @@ def reschedule_reservation(db_path, username, reservation_id, target):
             """,
             (*target, reservation_id),
         )
+        booking_notice(connection, reservation_id, "預約修改")
     return True, None
 
 
@@ -488,12 +493,16 @@ def check_in(db_path, reservation_id, owner, staff):
     return None
 
 
-def reservations_for_admin(db_path, day, room, start_time, end_time):
+def reservations_for_admin(db_path, day, room, start_time, end_time, mode="all"):
     with closing(connect(db_path, named=True)) as connection, connection:
         lock_write(connection)
-        settle(connection, local_now(), """slot_date = ? AND (? = '' OR room = ?)
-               AND (? = '' OR (start_time < ? AND end_time > ?))""",
-               (day, room, room, start_time, end_time, start_time))
+        now = local_now()
+        if mode != "start":
+            scope = """slot_date = ? AND (? = '' OR room = ?)
+                       AND (? = '' OR (start_time < ? AND end_time > ?))"""
+            if mode == "end":
+                scope += " AND checked_at IS NOT NULL"
+            settle(connection, now, scope, (day, room, room, start_time, end_time, start_time))
         rows = connection.execute(
             """
             SELECT id, room, start_time, end_time, username, cancelled_at, checked_at, outcome, recorded_at, reason
@@ -505,7 +514,7 @@ def reservations_for_admin(db_path, day, room, start_time, end_time):
             """,
             (day, room, room, start_time, end_time, start_time),
         ).fetchall()
-    now = local_now()
+        rows = reminders(connection, rows, day, now, mode)
     return [dict(row, in_window=in_check_in_window(day, row["start_time"], now))
             for row in rows]
 

@@ -1,3 +1,4 @@
+from notifications import inbox, retry
 from penalties import account
 from attendance import finish, refresh_visible
 
@@ -317,6 +318,7 @@ def admin_reservations():
     if session.get("role") != "admin":
         abort(403)
 
+    mode = request.args.get("mode", "all")
     filters = {
         "date": request.args.get("date", local_today().isoformat()),
         "room": request.args.get("room", ""),
@@ -339,13 +341,33 @@ def admin_reservations():
             ):
                 raise ValueError
         bookings = reservations_for_admin(
-            DB_PATH, day, filters["room"], filters["start_time"], filters["end_time"],
+            DB_PATH, day, filters["room"], filters["start_time"], filters["end_time"], mode,
         )
     except ValueError:
         error = "請選擇有效日期。設定時間時，請同時填寫起訖時間，且結束時間須晚於開始時間。"
     return render_template(
-        "admin.html", bookings=bookings, filters=filters, room_choices=room_choices, query_error=error,
+        "admin.html", mode=mode, bookings=bookings, filters=filters, room_choices=room_choices, query_error=error,
     ), 400 if error else 200
+
+
+@app.get("/notifications")
+def notifications():
+    if not session.get("username"):
+        return redirect(url_for("home"))
+    if session.get("role") not in ("admin", "student"):
+        abort(403)
+    init_schedule(DB_PATH)
+    admin = session["role"] == "admin"
+    return render_template("notifications.html", admin=admin,
+                           items=inbox(DB_PATH, None if admin else session["username"]))
+
+
+@app.post("/notifications/<key>/retry")
+def retry_notification(key):
+    if not session.get("username") or session.get("role") != "admin":
+        abort(403)
+    flash(retry(DB_PATH, key, session["username"]))
+    return redirect(url_for("notifications"))
 
 
 @app.get("/points")
