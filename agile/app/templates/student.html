@@ -153,20 +153,7 @@
             .weekly .times td { padding:12px 6px; }
         }
         .weekly [hidden], .day-panel[hidden] { display:none; }
-        body{background:#f3f7f5;color:#193f35;font-family:"Segoe UI","Microsoft JhengHei","Noto Sans CJK TC",sans-serif}
-        .page-header{padding:0;background:#123d32}
-        .top,main{width:min(1110px,93%);margin:0 auto}
-        .top,.top h1,.top nav,.hero,.overview{display:flex;align-items:center}
-        .top{min-height:74px;gap:32px}
-        .top h1{gap:12px;font-size:21px;letter-spacing:.04em;margin-right:auto}
-        .top nav{gap:26px}
-        .top a,.top button{color:white;text-decoration:none;font-size:15px}
-        .top a{position:relative;padding:9px 0;color:#dceae5}
-        .top a[aria-current],.top a:hover{color:#fff;font-weight:700}
-        .top a[aria-current]:after{content:"";position:absolute;bottom:0;height:3px;background:#a6daca;left:0;right:0;border-radius:5px}
-        .top button{background:transparent;border-color:#72978a;padding:6px 16px}
-        .top button:hover{background:#295a4a}
-        main{margin:26px auto 52px}
+        .hero,.overview{display:flex;align-items:center}
         .hero{position:relative;padding:24px 32px;background:linear-gradient(110deg,#e0f1e8,#eaf5e9 60%,#dcefe2);border-radius:20px 20px 0 0;overflow:hidden}
         .hero h2{margin:0;font-size:30px;letter-spacing:.04em;line-height:1.3}
         .hero p{margin:5px 0 15px;color:#47655b;font-size:15px}
@@ -214,15 +201,10 @@
             .schedule-filter a{text-align:center}
         }
         @media(max-width:860px){
-            .top{flex-wrap:wrap;gap:5px 12px;padding:14px 0 8px}
-            .top nav{order:3;width:100%;justify-content:space-between;gap:5px}
-            .top a{font-size:14px}
             .weekly td,.weekly th{padding:12px 7px}
             .results,.search{padding:18px}
         }
         @media(max-width:650px){
-            .top h1{font-size:17px;gap:6px}
-            .top button{padding:5px 10px;font-size:14px}
             main{margin-top:15px}
             .hero{padding:19px 16px 16px}
             .hero h2{font-size:23px}
@@ -241,29 +223,16 @@
             .results{padding:16px 15px 4px}
             .weekly .times td{padding:10px}
         }
-        @media(max-width:370px){.study{display:none}.top a{font-size:13px}}
+        @media(max-width:370px){.study{display:none}}
     </style>
+    {% include "_student_style.html" %}
     <title>{{ '我的預約' if my_bookings is defined else '學生首頁' }}</title>
 </head>
 <body>
-    <header class="page-header">
-        <div class="top">
-            <h1><svg width="31" height="31" viewBox="0 0 32 32" fill="none" stroke="#c8ebce" stroke-width="2" aria-hidden="true"><path d="M3 26V14a13 13 0 0 1 26 0v12M16 8v20Q11 24 3 26V10q8-1 13 3 5-4 13-3"/></svg>討論室預約系統</h1>
-            <nav aria-label="學生選單">
-                <a href="{{ url_for('dashboard') }}"{% if my_bookings is not defined %} aria-current="page"{% endif %}>學生首頁</a>
-                <a href="{{ url_for('my_reservations') }}"{% if my_bookings is defined %} aria-current="page"{% endif %}>我的預約</a>
-                <a href="{{ url_for('my_points') }}">我的點數</a>
-                <a href="{{ url_for('notifications') }}">通知中心</a>
-            </nav>
-            <form action="/logout" method="POST">
-            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-            <button type="submit">登出</button>
-        </form>
-        </div>
-    </header>
+    {% include "_student_header.html" %}
     <main>
         {% if my_bookings is defined %}
-        <section class="panel">
+        <section class="panel records">
             <h2>我的預約</h2>
             {% for category, message in get_flashed_messages(with_categories=true) %}
             <p class="{{ 'filter-error' if category == 'error' else '' }}" role="status">{{ message }}</p>
@@ -272,39 +241,6 @@
             <h3>修改預約</h3>
             <p>原時段：{{ editing.room }}，{{ editing.slot_date }} {{ editing.start_time }}–{{ editing.end_time }}</p>
             {% if choices %}
-            </div>
-            <svg class="study" viewBox="0 0 430 178" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
-              <defs>
-                <clipPath id="pane"><path d="M125 154V91a84 84 0 0 1 168 0v63Z"/></clipPath>
-                <g id="chair"><path d="M4 177l6-38h43l8 38" fill="none" stroke="#244e42" stroke-width="5"/>
-                <rect y="102" width="54" height="43" rx="13" fill="#40826c"/><rect x="3" y="144" width="62" height="8" rx="4" fill="#28604d"/></g>
-              </defs>
-              <g clip-path="url(#pane)">
-                <rect x="125" width="168" height="158" fill="#fff9e7"/>
-                <circle cx="249" cy="51" r="19" fill="#f8c66b"/>
-                <path d="M121 75q56-32 110 3t80-8v88H120" fill="#c4dfb6"/>
-                <path d="M118 103q60 12 110-15t82-26v91H119" fill="#7bb299"/>
-                <path d="M111 104q39-25 97 0t100-4v56H111" fill="#4c907b"/>
-                <path d="M208 0v153M119 67h180" stroke="#fffdf4" stroke-width="6"/>
-              </g>
-              <path d="M125 154V91a84 84 0 0 1 168 0v63" stroke="#fffdf6" stroke-width="6" fill="none"/>
-              <path d="M321 0v47" stroke="#385d51" stroke-width="2"/><circle cx="321" cy="55" r="10" fill="#fff7cf"/>
-              <path d="M295 53a26 19 0 0 1 52 0Z" fill="#db9353"/>
-              <path d="M0 177h430" stroke="#b6d6c6" stroke-width="3"/>
-              <path d="M111 178l8-59h180l11 59" fill="none" stroke="#254941" stroke-width="7"/>
-              <rect x="92" y="115" width="228" height="10" rx="5" fill="#da995f"/>
-              <path d="M197 113h46l7-33h-46z" fill="#315c50"/><path d="M182 114h59" stroke="#24483d" stroke-width="3"/>
-              <circle cx="225" cy="97" r="3" fill="#dcefe1"/>
-              <path d="M147 111h39m-36-8h41" stroke="#f1b462" stroke-width="7"/><path d="M145 107h39" stroke="#fff9e7" stroke-width="4"/>
-              <path d="M264 98h14v17h-14z" fill="#fef6dd"/><circle cx="279" cy="106" r="4" fill="none" stroke="#fef6dd" stroke-width="3"/>
-              <use href="#chair" x="105"/><use href="#chair" transform="translate(309 0) scale(-1 1)"/>
-              <path d="M363 147q-2-48 13-78m-14 67-25-38m27 29 26-29" fill="none" stroke="#285541" stroke-width="3"/>
-              <path d="M363 122q-34-5-34-39 29 7 34 39M366 102q-9-30 18-48 3 28-18 48" fill="#42886a"/>
-              <path d="M365 132q8-38 38-41-10 35-38 41" fill="#76ac72"/>
-              <path d="M344 137h40l-6 40h-28z" fill="#d48654"/>
-            </svg>
-        </section>
-        <section class="panel search">
             <form class="schedule-filter" action="{{ url_for('reschedule_my_reservation') }}" method="post">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                 <input type="hidden" name="reservation_id" value="{{ editing.id }}">
@@ -336,10 +272,10 @@
                             <td class="date">{{ booking.slot_date }}</td>
                             <td>{{ booking.room }}</td>
                             <td class="time">{{ booking.start_time }}–{{ booking.end_time }}</td>
-                            <td><span class="status{% if booking.cancelled_at %} reserved{% endif %}">{{ '已取消' if booking.cancelled_at else booking.outcome or ('已報到' if booking.checked_at else '已預約') }}</span></td>
+                            <td><span class="status{% if booking.cancelled_at %} inactive{% elif booking.outcome == "未到場" %} absent{% elif booking.outcome %} finished{% endif %}">{{ '已取消' if booking.cancelled_at else booking.outcome or ('已報到' if booking.checked_at else '已預約') }}</span></td>
                             <td>
                                 {% if not booking.cancelled_at and not booking.outcome and (booking.slot_date ~ 'T' ~ booking.start_time) > schedule_now %}
-                                <p><a href="{{ url_for('my_reservations', edit=booking.id) }}">修改預約</a></p>
+                                <a class="edit" href="{{ url_for('my_reservations', edit=booking.id) }}">修改預約</a>
                                 <form action="{{ url_for('cancel_my_reservation') }}" method="post">
                                     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                                     <input type="hidden" name="reservation_id" value="{{ booking.id }}">
@@ -360,7 +296,7 @@
             {% else %}
             <p>目前沒有預約紀錄。</p>
             {% endif %}
-            <p><a href="{{ url_for('dashboard') }}">回到周表</a></p>
+
         </section>
         {% else %}
 

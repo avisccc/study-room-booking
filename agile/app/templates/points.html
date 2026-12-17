@@ -4,6 +4,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 {% set title = '違規點數管理' if admin else '我的點數' %}
 <title>{{ title }}｜討論室預約系統</title>
+{% if admin %}
 <style>
 *{box-sizing:border-box}body{margin:0;background:#f1f7f3;color:#203c34;font:16px/1.65 system-ui,sans-serif}
 header,button{background:#183f34;color:white}header{padding:18px 5%;font-weight:700}
@@ -21,6 +22,14 @@ small{color:#51685f}p{margin:6px 0}
 <main>
 <a href="{{ url_for('dashboard') }}">← 返回首頁</a>
 <h1>{{ title }}</h1>
+{% else %}
+{% include "_student_style.html" %}
+<body>
+{% include "_student_header.html" %}
+<main>
+<section class="panel records">
+<h2>我的點數</h2>
+{% endif %}
 {% for msg in get_flashed_messages() %}<p role="status">{{ msg }}</p>{% endfor %}
 {% if admin %}
 <section><form method="get">
@@ -29,11 +38,11 @@ small{color:#51685f}p{margin:6px 0}
 </form></section>
 {% endif %}
 {% if info %}
-<section>
+<section class="balance">
 <div class="summary">
 <div>{{ user }} · 有效點數<br><strong>{{ info.score }} 點</strong></div>
-{% if info.until %}<span class="blocked">停權至 {{ info.until.strftime('%Y/%m/%d %H:%M:%S') }}</span>
-{% else %}<b>未停權</b>{% endif %}
+{% if info.until %}<span class="blocked status absent">停權至 {{ info.until.strftime('%Y/%m/%d %H:%M:%S') }}</span>
+{% else %}<b class="status">未停權</b>{% endif %}
 </div>
 <p>未到場每次記 1 點。新增點數後達 3 點以上，停權 7 天。</p>
 <small>每隔至少 7 天自動恢復 1 點。自動恢復不會提前解除停權。時間以臺灣時間為準。</small>
@@ -48,16 +57,23 @@ small{color:#51685f}p{margin:6px 0}
 <button>確認調整</button>
 </form></section>
 {% endif %}
-<section><h2>點數與停權紀錄</h2>
+<section>{% if admin %}<h2>點數與停權紀錄</h2>{% else %}<h3>點數與停權紀錄</h3>{% endif %}
 {% for e in info.history %}
 <article>
+{% if not admin %}
+<div class="event"><b>{{ e.kind }}</b><span class="status{% if e.delta > 0 %} absent{% endif %}">{{ e.prior }} → {{ e.balance }} 點（{{ '%+d'|format(e.delta) }}）</span></div>
+<small>{{ e.stamp[:19].replace('T',' ') }}{% if e.booking_id %} · 預約 #{{ e.booking_id }}{% endif %}</small>
+{% else %}
 <small>{{ e.stamp[:19].replace('T',' ') }}{% if admin %} · {{ e.actor }}{% endif %}</small>
 <p><b>{{ e.kind }}</b>　{{ e.prior }} → {{ e.balance }} 點（{{ '%+d'|format(e.delta) }}）</p>
 {% if admin or e.kind != '館員調整' %}{{ e.reason }}{% endif %}
+{% endif %}
 {% if e.suspended_until %}<p>當時停權至 {{ e.suspended_until[:19].replace('T',' ') }}</p>{% endif %}
 </article>
 {% else %}<p>目前沒有異動紀錄。</p>{% endfor %}
 </section>
 {% endif %}
+{% if not admin %}</section>{% endif %}
 </main>
+</body>
 </html>
