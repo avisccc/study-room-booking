@@ -3,6 +3,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>通知中心｜討論室預約系統</title>
+{% if admin %}
 <style>
 *{box-sizing:border-box}body{margin:0;background:#f1f7f3;color:#183f34;font:16px/1.6 system-ui,sans-serif}
 header,button{background:#183f34;color:white;padding:16px 5%;font-weight:bold}
@@ -17,14 +18,70 @@ small{color:#51685f}span{font-size:14px;border-radius:20px;padding:3px 12px;back
 <a href="{{ url_for('dashboard') }}">← 返回首頁</a>
 <h1>通知中心</h1>
 <p>這裡顯示模擬郵件，不會寄到實際信箱。</p>
+{% else %}
+{% include "_student_style.html" %}
+<style>
+.inbox h2{margin-bottom:4px}
+.inbox .muted{margin:0 0 22px}
+.inbox .notice{display:flex;gap:16px;align-items:flex-start;padding:18px 0}
+.notice .icon{flex:none;display:grid;place-items:center;width:46px;height:46px;border-radius:14px;background:var(--wash);color:var(--ink)}
+.notice .copy{flex:1;min-width:0}
+.notice b{color:var(--ink);font-size:17px}
+.notice time{color:#586e66;font-size:14px;font-variant-numeric:tabular-nums}
+.notice p{margin:3px 0 0;color:#364d47;font-size:15px}
+.mint{--ink:#126448;--wash:#dcf5e9}
+.blue{--ink:#235fa1;--wash:#e4efff}
+.honey{--ink:#965302;--wash:#fff0cf}
+.coral{--ink:#aa382e;--wash:#ffe7e1}
+.iris{--ink:#67449c;--wash:#f0e8ff}
+.slate{--ink:#506079;--wash:#eaf0f6}
+@media(max-width:650px){
+ .inbox .notice{gap:11px}
+ .notice .icon{width:38px;height:38px;border-radius:12px}
+ .notice .event{display:grid;gap:1px}
+ .notice time{font-size:13px}
+}
+</style>
+{% set icons = {
+ '預約成立': ('mint','M4 12l5 5L20 6'),
+ '預約修改': ('blue','M4 16L16 4a2.83 2.83 0 0 1 4 4L8 20l-5 1z M14 6l4 4'),
+ '預約取消': ('slate','M5 5l14 14M5 19L19 5'),
+ '未到場': ('coral','M12 3L22 21H2L12 3ZM12 10v4M12 17v.2'),
+ '館員調整': ('iris','M3 7h18M3 17h18M8 4v6M16 14v6'),
+ '停權到期': ('mint','M6 11h13v10H5V11h1M9 11V7a4 4 0 0 1 8 0M12 15v2'),
+ '自動恢復': ('mint','M4 5v6h6M4 11a8 8 0 1 1 1 6'),
+ '即將開始': ('honey','M12 3a9 9 0 1 0 .01 0M12 7v5l4 2'),
+ '即將結束': ('honey','M12 3a9 9 0 1 0 .01 0M12 7v5l4 2')
+} %}
+<body>
+{% include "_student_header.html" %}
+<main>
+<section class="panel records inbox">
+<h2>通知中心</h2>
+<p class="muted">這裡顯示模擬郵件，不會寄到實際信箱。</p>
+{% endif %}
 {% for msg in get_flashed_messages() %}<p role="status">{{ msg }}</p>{% endfor %}
 {% for item in items if admin or item.status == '成功' %}
+{% if not admin %}
+{% set tone, path = icons.get(item.kind, ('blue','M2 5h20v14H2zM2 5l10 8L22 5')) %}
+<article class="notice {{ tone }}">
+    <div class="icon" aria-hidden="true">
+        <svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+             stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="{{ path }}"/></svg>
+    </div>
+    <div class="copy">
+        <div class="event">
+            <b>{{ item.kind }}</b>
+            <time datetime="{{ item.created }}">{{ item.created[:19].replace('T',' ') }}</time>
+        </div>
+        <p>{{ item.body }}</p>
+    </div>
+{% else %}
 <article>
-<div><h2>{{ item.kind }}</h2>
-{% if admin %}<span class="{{ 'warn' if item.status != '成功' }}">{{ item.status }}</span>{% endif %}</div>
-<small>{{ item.created[:19].replace('T',' ') }}{% if admin %} · 收件者 {{ item.recipient }}{% endif %}</small>
+<div class="event"><h2>{{ item.kind }}</h2>
+<span class="{{ 'warn' if item.status != '成功' }}">{{ item.status }}</span></div>
+<small>{{ item.created[:19].replace('T',' ') }} · 收件者 {{ item.recipient }}</small>
 <p>{{ item.body }}</p>
-{% if admin %}
 <details><summary>寄送資訊</summary>
 <small>事件 {{ item.event_key }}<br>最近嘗試 {{ item.attempted[:19].replace('T',' ') if item.attempted else '尚未寄送' }}</small>
 </details>
@@ -38,5 +95,7 @@ small{color:#51685f}span{font-size:14px;border-radius:20px;padding:3px 12px;back
 {% endif %}
 </article>
 {% else %}<article>目前沒有通知。</article>{% endfor %}
+{% if not admin %}</section>{% endif %}
 </main>
+</body>
 </html>
