@@ -89,3 +89,19 @@ class MailTest(unittest.TestCase):
             for _ in range(2):
                 ledger.change(self.now(), "館員調整", 1, "更正", "staff")
         self.assertEqual(len(self.records()), 2)
+
+    def test_upcoming_does_not_mark_past_absent(self):
+        self.reserve()
+        self.now.return_value = datetime(2099, 1, 1, 9, 15)
+        reservations_for_admin(self.path, "2099-01-01", "", "", "", "start")
+        self.assertEqual(len(self.records()), 1)
+
+    def test_pending_can_be_sent_from_original_record(self):
+        from notifications import retry
+        with patch.dict(os.environ, {"MOCK_MAIL_MODE": "pending"}):
+            self.reserve()
+        self.assertEqual(self.records()[0][2], "待寄送")
+        with closing(connect(self.path)) as db:
+            key = db.execute("SELECT id FROM notifications").fetchone()[0]
+        retry(self.path, key, "staff")
+        self.assertEqual(self.records(), [("預約成立", "amy", "成功")])
