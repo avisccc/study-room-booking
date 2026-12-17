@@ -81,3 +81,13 @@ class RescheduleReservationTest(unittest.TestCase):
                 page = self.client.get("/reservations/mine").text
                 self.assertEqual('class="edit"' in page, available)
                 self.assertEqual('action="/reservations/cancel"' in page, available)
+
+    def test_picker_keeps_original_context_and_requires_new_selection(self):
+        with patch.object(app, "local_now", return_value=datetime(2099, 4, 1, 9)):
+            page = self.client.get("/reservations/mine?edit=1").text
+        for label in ("日期", "討論室", "使用時長", "可選時段", "原預約", "新預約"):
+            self.assertIn(label, page)
+        self.assertIn('data-day="2099-04-01"', page)
+        self.assertIn('data-room="原討論室"', page)
+        self.assertIn('data-hours="1"', page)
+        self.assertIn('id="save-change" disabled', page)
