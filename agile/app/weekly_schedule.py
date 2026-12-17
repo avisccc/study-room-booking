@@ -1,3 +1,4 @@
+from attendance import init_attendance, settle
 from db_backend import connect, target, is_pg, lock_write
 from contextlib import closing
 from datetime import datetime, timedelta
@@ -26,7 +27,7 @@ def weekly_slots(db_path, *, exclude_id=None):
             SELECT room, slot_date, start_time, end_time, capacity, equipment,
                    (reserved = 1 OR EXISTS (
                        SELECT 1 FROM reservations
-                       WHERE reservations.cancelled_at IS NULL
+                       WHERE reservations.cancelled_at IS NULL AND reservations.id NOT IN (SELECT booking_id FROM reservation_outcomes)
                          AND (CAST(? AS INTEGER) IS NULL OR reservations.id != ?)
                          AND reservations.room = schedule_slots.room
                          AND reservations.slot_date = schedule_slots.slot_date
@@ -84,7 +85,7 @@ def slots_for_time_range(db_path, slot_date, start_time="00:00", end_time="24:00
             SELECT room, slot_date, start_time, end_time, capacity, equipment,
                    (reserved = 1 OR EXISTS (
                        SELECT 1 FROM reservations
-                       WHERE reservations.cancelled_at IS NULL
+                       WHERE reservations.cancelled_at IS NULL AND reservations.id NOT IN (SELECT booking_id FROM reservation_outcomes)
                          AND reservations.room = schedule_slots.room
                          AND reservations.slot_date = schedule_slots.slot_date
                          AND reservations.start_time < schedule_slots.end_time
@@ -148,6 +149,7 @@ def init_schedule(db_path, *, demo=False):
                 staff TEXT NOT NULL
             )
         """)
+        init_attendance(connection)
         connection.execute("""
             CREATE TABLE IF NOT EXISTS room_status (
                 room TEXT PRIMARY KEY,
@@ -183,11 +185,14 @@ def init_schedule(db_path, *, demo=False):
 
 
 def reservations_for_student(db_path, username):
-    with closing(connect(db_path, named=True)) as connection:
+    with closing(connect(db_path, named=True)) as connection, connection:
+        lock_write(connection)
+        settle(connection, local_now(), "username=?", (username,))
         return connection.execute(
             """
-            SELECT id, room, slot_date, start_time, end_time, cancelled_at, checked_at
+            SELECT id, room, slot_date, start_time, end_time, cancelled_at, checked_at, outcome, recorded_at, reason
             FROM reservations LEFT JOIN check_ins ON reservation_id = id
+            LEFT JOIN reservation_outcomes ON booking_id = id
             WHERE username = ?
             ORDER BY slot_date DESC, start_time DESC, room
             """,
@@ -237,10 +242,13 @@ def reservation_error(connection, username, target, now, exclude_id=None):
     if covered_until < end_time:
         return "整段預約必須落在連續的開放時段內。"
 
+    settle(connection, now, """(room=? AND slot_date=? AND start_time<? AND end_time>?)
+           OR (username=? AND slot_date=? AND end_time>?)""",
+           (room, slot_date, end_time, start_time, username, now.date().isoformat(), now.strftime("%H:%M")))
     occupied = connection.execute(
         """
         SELECT 1 FROM reservations
-        WHERE cancelled_at IS NULL
+        WHERE cancelled_at IS NULL AND id NOT IN (SELECT booking_id FROM reservation_outcomes)
           AND (CAST(? AS INTEGER) IS NULL OR id != ?)
           AND room = ? AND slot_date = ? AND start_time < ? AND ? < end_time
         UNION ALL
@@ -262,7 +270,7 @@ def reservation_error(connection, username, target, now, exclude_id=None):
             ELSE 0 END
         ), 0)
         FROM reservations
-        WHERE username = ? AND cancelled_at IS NULL AND (CAST(? AS INTEGER) IS NULL OR id != ?)
+        WHERE username = ? AND cancelled_at IS NULL AND id NOT IN (SELECT booking_id FROM reservation_outcomes) AND (CAST(? AS INTEGER) IS NULL OR id != ?)
           AND (slot_date > ? OR (slot_date = ? AND end_time > ?))
         """,
         (
@@ -300,7 +308,7 @@ def cancel_reservation(db_path, username, room, slot_date, start_time, reservati
             SELECT id, slot_date, start_time
             FROM reservations
             WHERE username = ? AND room = ? AND slot_date = ? AND start_time = ?
-              AND cancelled_at IS NULL AND (CAST(? AS INTEGER) IS NULL OR CAST(id AS TEXT) = CAST(? AS TEXT))
+              AND cancelled_at IS NULL AND id NOT IN (SELECT booking_id FROM reservation_outcomes) AND (CAST(? AS INTEGER) IS NULL OR CAST(id AS TEXT) = CAST(? AS TEXT))
             """,
             (username, room, slot_date, start_time, reservation_id, reservation_id),
         ).fetchone()
@@ -323,7 +331,7 @@ def reschedule_reservation(db_path, username, reservation_id, target):
         original = connection.execute(
             """
             SELECT slot_date, start_time FROM reservations
-            WHERE id = ? AND username = ? AND cancelled_at IS NULL
+            WHERE id = ? AND username = ? AND cancelled_at IS NULL AND id NOT IN (SELECT booking_id FROM reservation_outcomes)
             """,
             (reservation_id, username),
         ).fetchone()
@@ -374,7 +382,7 @@ def set_room_status(db_path, room, active):
             now = local_now()
             occupied = connection.execute(
                 """
-                SELECT 1 FROM reservations WHERE room = ? AND cancelled_at IS NULL
+                SELECT 1 FROM reservations WHERE room = ? AND cancelled_at IS NULL AND id NOT IN (SELECT booking_id FROM reservation_outcomes)
                 AND (slot_date > ? OR (slot_date = ? AND end_time > ?))
                 LIMIT 1
                 """,
@@ -419,7 +427,7 @@ def set_room_opening_hours(db_path, room, slot_date, start_time, end_time):
         excluded = connection.execute(
             """
             SELECT 1 FROM reservations
-            WHERE room = ? AND slot_date = ? AND cancelled_at IS NULL
+            WHERE room = ? AND slot_date = ? AND cancelled_at IS NULL AND id NOT IN (SELECT booking_id FROM reservation_outcomes)
               AND (slot_date > ? OR end_time > ?)
               AND (start_time < ? OR end_time > ?)
             LIMIT 1
@@ -454,6 +462,8 @@ def in_check_in_window(day, start_time, now):
 def check_in(db_path, reservation_id, owner, staff):
     with closing(connect(db_path, named=True)) as db, db:
         lock_write(db)
+        now = local_now()
+        settle(db, now, "id=?", (reservation_id,))
         row = db.execute("""
             SELECT slot_date, start_time, username, cancelled_at, checked_at
             FROM reservations LEFT JOIN check_ins ON reservation_id = id
@@ -467,7 +477,6 @@ def check_in(db_path, reservation_id, owner, staff):
             return "已報到，不可重複辦理。"
         if not owner or row["username"] != owner:
             return "請確認預約者本人到場。"
-        now = local_now()
         if not in_check_in_window(row["slot_date"], row["start_time"], now):
             return "目前不在報到時間內。"
         db.execute("""
@@ -477,11 +486,16 @@ def check_in(db_path, reservation_id, owner, staff):
 
 
 def reservations_for_admin(db_path, day, room, start_time, end_time):
-    with closing(connect(db_path, named=True)) as connection:
+    with closing(connect(db_path, named=True)) as connection, connection:
+        lock_write(connection)
+        settle(connection, local_now(), """slot_date = ? AND (? = '' OR room = ?)
+               AND (? = '' OR (start_time < ? AND end_time > ?))""",
+               (day, room, room, start_time, end_time, start_time))
         rows = connection.execute(
             """
-            SELECT id, room, start_time, end_time, username, cancelled_at, checked_at
+            SELECT id, room, start_time, end_time, username, cancelled_at, checked_at, outcome, recorded_at, reason
             FROM reservations LEFT JOIN check_ins ON reservation_id = id
+            LEFT JOIN reservation_outcomes ON booking_id = id
             WHERE slot_date = ? AND (? = '' OR room = ?)
               AND (? = '' OR (start_time < ? AND end_time > ?))
             ORDER BY start_time, room, id

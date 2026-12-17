@@ -115,7 +115,8 @@ class CheckInTest(unittest.TestCase):
                 db.execute("INSERT INTO room_profiles VALUES (?, ?, '')", (room, capacity))
         self.clock.return_value = datetime(2099, 1, 1, 9, 11)
         self.login("student", "student1")
-        self.client.get("/dashboard?date=2099-01-01&people=6")
+        with patch.object(app, "local_now", self.clock):
+            self.client.get("/dashboard?date=2099-01-01&people=6")
         with closing(connect(self.db)) as db:
             self.assertEqual([r[0] for r in db.execute("SELECT booking_id FROM reservation_outcomes").fetchall()], [1])
         from weekly_schedule import slots_for_time_range

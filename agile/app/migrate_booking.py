@@ -21,9 +21,16 @@ def migrate(source, url):
         old.execute("BEGIN")
         data = {name: old.execute(f"SELECT {cols} FROM {name}").fetchall()
                 for name, cols in TABLES.items()}
-        data["room_profiles"] = []
-        if old.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='room_profiles'").fetchone():
-            data["room_profiles"] = old.execute("SELECT room, capacity, equipment FROM room_profiles").fetchall()
+        optional = {
+            "room_profiles": "room, capacity, equipment",
+            "check_ins": "reservation_id, checked_at, staff",
+            "reservation_outcomes": "booking_id, outcome, recorded_at, reason, actor",
+            "no_show_points": "booking_id, username, points, recorded_at, notice_status",
+        }
+        for name, cols in optional.items():
+            data[name] = []
+            if old.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (name,)).fetchone():
+                data[name] = old.execute(f"SELECT {cols} FROM {name}").fetchall()
         if not data["users"]:
             raise ValueError("來源沒有帳號，請確認資料庫")
     init_schedule(url)
@@ -34,7 +41,7 @@ def migrate(source, url):
             username TEXT UNIQUE NOT NULL, password_hash TEXT NOT NULL, role TEXT NOT NULL
         )""")
         db.execute("LOCK TABLE room_profiles, users, schedule_slots, room_status, reservations IN EXCLUSIVE MODE")
-        tables = {**TABLES, "room_profiles": "room, capacity, equipment"}
+        tables = {**TABLES, **optional}
         for table in tables:
             if db.execute(f"SELECT 1 FROM {table} LIMIT 1").fetchone():
                 raise ValueError("目標已有資料，已停止匯入")
