@@ -4,40 +4,10 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>館員｜討論室預約系統</title>
-    <style>
-        * { box-sizing: border-box; }
-        body { margin: 0; background: #f2f6f3; color: #20362e; font: 1rem/1.6 system-ui, sans-serif; }
-        header { background: #173f32; color: white; padding: 20px clamp(16px, 6vw, 72px); }
-        h1 { margin: 0; font-size: 1.4rem; }
-        main { width: min(840px, calc(100% - 32px)); margin: 32px auto; }
-        section { background: white; border: 1px solid #dbe5dd; border-radius: 14px; padding: clamp(16px, 4vw, 28px); margin-bottom: 18px; }
-        h2 { margin-top: 0; }
-        table { border-collapse: collapse; width: 100%; text-align: left; }
-        th, td { padding: 12px; border-bottom: 1px solid #e3eae5; }
-        th { background: #eaf2ec; }
-        a { color: #173f32; }
-        button { border: 1px solid #aebfb4; border-radius: 8px; background: white; color: #173f32; padding: 8px 12px; font: inherit; cursor: pointer; white-space: nowrap; }
-        .opening-form { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; }
-        .opening-form label { display: grid; gap: 4px; }
-        .opening-form input, .opening-form select {
-            min-height: 43px; border: 1px solid #aebfb4; border-radius: 8px;
-            padding: 6px 8px; font: inherit; background: white; color: inherit;
-        }
-        .table-wrap { overflow-x: auto; }
-        .error { color: #8b382a; }
-        summary { cursor: pointer; color: #185b42; font-weight: 600; }
-        .profile { margin: 12px 0 20px; }
-        .profile label { flex: 1 1 140px; min-width: 0; }
-        .profile input { width: 100%; min-width: 0; }
-        .profile button { color: white; background: #173f32; }
-        td { overflow-wrap: anywhere; }
-    </style>
 </head>
-<body>
-    <header><h1>討論室預約系統</h1></header>
-    <main>
+{% include "_staff.html" %}
         {% if bookings is defined %}
-        <section>
+        <section class="panel desk">
             <h2>查看預約狀況</h2>
             {% for category, message in get_flashed_messages(with_categories=true) %}
             <p class="{{ category }}" role="status">{{ message }}</p>
@@ -77,9 +47,9 @@
                             <td>{{ booking.start_time }}–{{ booking.end_time }}</td>
                             <td>{{ booking.username }}</td>
                             <td>
-                            {% if booking.cancelled_at %}已取消
-                            {% elif booking.outcome %}{{ booking.outcome }} · {{ booking.recorded_at[11:19] }}<br><small>{{ booking.reason }}</small>
-                            {% elif booking.checked_at %}已報到 · {{ booking.checked_at[11:19] }}
+                            {% if booking.cancelled_at %}<span class="status inactive">已取消</span>
+                            {% elif booking.outcome %}<span class="status {{ 'blocked' if booking.outcome == '未到場' else 'finished' }}">{{ booking.outcome }}</span> · {{ booking.recorded_at[11:19] }}<br><small>{{ booking.reason }}</small>
+                            {% elif booking.checked_at %}<span class="status">已報到</span> · {{ booking.checked_at[11:19] }}
                             <form method="post" action="{{ url_for('admin_finish', reservation_id=booking.id, **filters) }}"
                                   onsubmit="return confirm('確認提前結束這筆預約？')">
                                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
@@ -91,7 +61,7 @@
                                 <label><input style="width:auto" type="checkbox" name="owner" value="{{ booking.username }}" required> 本人已到場</label>
                                 <button type="submit">確認報到</button>
                             </form>
-                            {% else %}已預約{% endif %}
+                            {% else %}<span class="status">已預約</span>{% endif %}
                             </td>
                         </tr>
                         {% endfor %}
@@ -101,11 +71,11 @@
             {% else %}
             <p>沒有符合條件的預約。</p>
             {% endif %}
-            <p><a href="{{ url_for('admin_page') }}">返回館員首頁</a></p>
+
         </section>
         {% elif rooms is defined %}
-        <section>
-            <h2>管理討論室</h2>
+        <section class="panel desk">
+            <div class="event"><h2>管理討論室</h2>{% if rooms %}<a href="#hours">設定開放時段 ↓</a>{% endif %}</div>
             {% for category, message in get_flashed_messages(with_categories=true) %}
             <p class="{{ category }}" role="status">{{ message }}</p>
             {% endfor %}
@@ -121,7 +91,7 @@
             {% endmacro %}
             {{ profile() }}
             {% if rooms %}
-            <table>
+            <table class="rooms">
                 <thead><tr><th scope="col">討論室</th><th scope="col">狀態</th><th scope="col">操作</th></tr></thead>
                 <tbody>
                     {% for room in rooms %}
@@ -130,7 +100,7 @@
                             {{ (room.capacity|string ~ ' 人') if room.capacity else '容量未設定' }} · {{ room.equipment or '未列設備' }}
                             <details><summary>編輯資料</summary>{{ profile(room) }}</details>
                         </td>
-                        <td>{{ '啟用中' if room.active else '已停用' }}</td>
+                        <td><span class="status{% if not room.active %} inactive{% endif %}">{{ '啟用中' if room.active else '已停用' }}</span></td>
                         <td>
                             <form method="post" action="{{ url_for('update_room_status') }}">
                                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
@@ -142,7 +112,9 @@
                     {% endfor %}
                 </tbody>
             </table>
-            <h3>設定單日開放時段</h3>
+        </section>
+        <section class="panel desk" id="hours">
+            <h2>設定單日開放時段</h2>
             <p>儲存後會更新該房間在所選日期的開放時段。</p>
             <form class="opening-form" method="post" action="{{ url_for('update_room_opening_hours') }}">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
@@ -161,25 +133,30 @@
             {% else %}
             <p>目前沒有討論室資料。</p>
             {% endif %}
-            <p><a href="{{ url_for('admin_page') }}">返回館員首頁</a></p>
+
         </section>
         {% else %}
-        <section>
+        <section class="staff-intro">
+            <small>{{ schedule_now[:10]|replace('-', ' / ') }}</small>
             <h2>館員首頁</h2>
-            <ul>
-                <li><a href="{{ url_for('admin_rooms') }}">管理討論室</a></li>
-
-                <li><a href="{{ url_for('admin_reservations') }}">查看預約狀況</a></li>
-            <li><a href="{{ url_for('admin_points') }}">違規點數管理</a></li>
-            <li><a href="{{ url_for('notifications') }}">通知中心</a></li>
-                <li>管理使用者違規紀錄</li>
-            </ul>
+            <p>查看今日預約、辦理報到，或調整討論室開放時段。</p>
+            {% include "_study_art.html" %}
         </section>
+        <nav class="shortcuts" aria-label="管理功能">
+        {% for endpoint,title,description,ink,wash,icon in [
+            ('admin_reservations','查看預約狀況','查詢預約、辦理報到與提前結束','#126448','#dcf5e9','M3 5h18v16H3zM3 10h18M8 3v4m8-4v4M8 15l3 3 5-5'),
+            ('admin_rooms','管理討論室','編輯房間、設備與開放時段','#235fa1','#e4efff','M4 21V4h16v17M2 21h20M8 21V8h8v13M13 14h.1'),
+            ('admin_points','違規點數管理','查詢停權紀錄與調整學生點數','#965302','#fff0cf','M12 3L3 7v5q0 6 9 10 9-4 9-10V7zM12 8v5m0 3v.1'),
+            ('notifications','通知中心','查看寄送結果與重試失敗通知','#67449c','#f0e8ff','M2 5h20v14H2zM2 5l10 8L22 5')
+        ] %}
+            <a class="panel" href="{{ url_for(endpoint) }}" style="--ink:{{ ink }};--wash:{{ wash }}">
+                <svg viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" fill="none" aria-hidden="true"><path d="{{ icon }}"/></svg>
+                <span><strong>{{ title }}</strong><small>{{ description }}</small></span>
+                <i aria-hidden="true">→</i>
+            </a>
+        {% endfor %}
+        </nav>
         {% endif %}
-        <form action="{{ url_for('logout') }}" method="post">
-            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-            <button type="submit">登出</button>
-        </form>
     </main>
 </body>
 </html>
