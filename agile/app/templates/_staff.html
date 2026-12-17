@@ -89,15 +89,21 @@
  .desk button:not(td button){flex:1 1 100%}
  .desk .opening-form label{flex:1 1 42%}
 }
+@media(max-width:430px){
+ .staff .top nav{gap:3px;flex-wrap:wrap;overflow:visible}
+ .staff .top nav a{font-size:12px}
+ .staff .top .inbox-link{gap:2px}
+}
 </style>
 <body>
 <header class="page-header staff">
 <div class="top">
 {% include "_brand.html" %}
 <nav aria-label="館員選單">
-{% for endpoint, label in [('admin_page','館員首頁'),('admin_rooms','討論室'),('admin_reservations','預約查詢'),('admin_points','違規點數'),('notifications','通知中心')] %}
+{% for endpoint, label in [('admin_page','館員首頁'),('admin_rooms','討論室'),('admin_reservations','預約查詢'),('admin_points','違規點數')] %}
 <a href="{{ url_for(endpoint) }}"{% if request.endpoint == endpoint or (endpoint == 'admin_page' and request.endpoint == 'dashboard') %} aria-current="page"{% endif %}>{{ label }}</a>
 {% endfor %}
+{% include "_mail_bell.html" %}
 </nav>
 <form action="{{ url_for('logout') }}" method="post">
 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">

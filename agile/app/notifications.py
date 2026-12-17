@@ -19,6 +19,11 @@ def init_mail(db):
         recipient TEXT NOT NULL, body TEXT NOT NULL, created TEXT NOT NULL,
         status TEXT NOT NULL, attempted TEXT, failure TEXT,
         UNIQUE(event_key, kind, recipient))""")
+    db.execute("""CREATE TABLE IF NOT EXISTS staff_reads (
+        staff TEXT NOT NULL, mail_id TEXT NOT NULL REFERENCES notifications(id) ON DELETE CASCADE,
+        PRIMARY KEY(staff, mail_id))""")
+    db.execute("""CREATE TABLE IF NOT EXISTS notification_reads (
+        mail_id TEXT PRIMARY KEY REFERENCES notifications(id) ON DELETE CASCADE)""")
     db.execute("""CREATE TABLE IF NOT EXISTS mail_attempts (
         id TEXT PRIMARY KEY, mail_id TEXT NOT NULL REFERENCES notifications(id),
         actor TEXT NOT NULL, stamp TEXT NOT NULL, result TEXT NOT NULL, failure TEXT)""")
@@ -84,11 +89,16 @@ def reminders(db, rows, day, now, mode):
     return visible
 
 
-def inbox(path, user):
+def inbox(path, user, staff=None):
     with closing(connect(path, named=True)) as db:
+        if staff:
+            return db.execute("""SELECT n.*, r.mail_id AS seen FROM notifications n
+                LEFT JOIN staff_reads r ON r.mail_id=n.id AND r.staff=?
+                ORDER BY n.created DESC""", (staff,)).fetchall()
         sql = "SELECT * FROM notifications"
         if user is not None:
-            sql += " WHERE recipient=?"
+            sql = """SELECT n.*, r.mail_id AS seen FROM notifications n
+                     LEFT JOIN notification_reads r ON r.mail_id=n.id WHERE n.recipient=?"""
         return db.execute(sql + " ORDER BY created DESC", (user,) if user is not None else ()).fetchall()
 
 
@@ -96,3 +106,26 @@ def retry(path, key, actor):
     with closing(connect(path)) as db, db:
         lock_write(db)
         return attempt(db, key, actor)
+
+
+def unread_count(path, user, seen=()):
+    with closing(connect(path)) as db, db:
+        for key in seen:
+            db.execute("""INSERT INTO notification_reads (mail_id)
+                SELECT id FROM notifications WHERE recipient=? AND status='成功' AND id=?
+                ON CONFLICT DO NOTHING""", (user, key))
+        return db.execute("""SELECT COUNT(*) FROM notifications n
+            LEFT JOIN notification_reads r ON r.mail_id=n.id
+            WHERE n.recipient=? AND n.status='成功' AND r.mail_id IS NULL""",
+            (user,)).fetchone()[0]
+
+
+def staff_count(path, user, seen=()):
+    with closing(connect(path)) as db, db:
+        if seen:
+            db.executemany("""INSERT INTO staff_reads (staff, mail_id)
+                SELECT ?, id FROM notifications WHERE id=? ON CONFLICT DO NOTHING""",
+                [(user, key) for key in seen])
+        return db.execute("""SELECT COUNT(*) FROM notifications n
+            LEFT JOIN staff_reads r ON r.mail_id=n.id AND r.staff=?
+            WHERE r.mail_id IS NULL""", (user,)).fetchone()[0]

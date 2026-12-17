@@ -67,3 +67,27 @@ class RescheduleReservationTest(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(self.active_room(), "原討論室")
         self.assertIn("已被預約", response.get_data(as_text=True))
+
+    def test_choose_a_different_slot_explicitly(self):
+        with patch.object(app, "local_now", return_value=datetime(2099, 4, 1, 9)):
+            page = self.client.get("/reservations/mine?edit=1").text
+            self.assertIn("請選擇新時段", page)
+            self.assertNotIn("2099-04-01 13:00–14:00 原討論室", page)
+            self.assertIn("2099-04-01 13:00–14:00 空閒討論室", page)
+
+    def test_three_hour_action_boundary(self):
+        for minute, available in [(0, True), (1, False)]:
+            with patch.object(app, "local_now", return_value=datetime(2099, 4, 1, 10, minute)):
+                page = self.client.get("/reservations/mine").text
+                self.assertEqual('class="edit"' in page, available)
+                self.assertEqual('action="/reservations/cancel"' in page, available)
+
+    def test_picker_keeps_original_context_and_requires_new_selection(self):
+        with patch.object(app, "local_now", return_value=datetime(2099, 4, 1, 9)):
+            page = self.client.get("/reservations/mine?edit=1").text
+        for label in ("日期", "討論室", "使用時長", "可選時段", "原預約", "新預約"):
+            self.assertIn(label, page)
+        self.assertIn('data-day="2099-04-01"', page)
+        self.assertIn('data-room="原討論室"', page)
+        self.assertIn('data-hours="1"', page)
+        self.assertIn('id="save-change" disabled', page)

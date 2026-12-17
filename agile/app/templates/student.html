@@ -235,30 +235,19 @@
         <section class="panel records">
             <h2>我的預約</h2>
             {% for category, message in get_flashed_messages(with_categories=true) %}
-            <p class="{{ 'filter-error' if category == 'error' else '' }}" role="status">{{ message }}</p>
+            {% if category == "success" %}
+            <div class="booking-toast" role="status"><span aria-hidden="true">✓</span>{{ message }}<button type="button" aria-label="關閉提示">×</button></div>
+            {% else %}
+            <p class="filter-error" role="alert">{{ message }}</p>
+            {% endif %}
             {% endfor %}
             {% if editing %}
-            <h3>修改預約</h3>
-            <p>原時段：{{ editing.room }}，{{ editing.slot_date }} {{ editing.start_time }}–{{ editing.end_time }}</p>
             {% if choices %}
-            <form class="schedule-filter" action="{{ url_for('reschedule_my_reservation') }}" method="post">
-                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                <input type="hidden" name="reservation_id" value="{{ editing.id }}">
-                <label>本週可選的新時段
-                    <select name="target" required>
-                        {% for slot in choices %}
-                        <option value='{{ [slot.room, slot.slot_date, slot.start_time, slot.end_time] | tojson }}'>
-                            {{ slot.slot_date }} {{ slot.start_time }}–{{ slot.end_time }} {{ slot.room }}
-                        </option>
-                        {% endfor %}
-                    </select>
-                </label>
-                <button type="submit">確認修改</button>
-            </form>
+            {% include "_reschedule.html" %}
             {% else %}
             <p>本週沒有可選的新時段。</p>
-            {% endif %}
             <p><a href="{{ url_for('my_reservations') }}">回到預約清單</a></p>
+            {% endif %}
             {% endif %}
             {% if my_bookings %}
             <div class="table-wrap">
@@ -274,9 +263,11 @@
                             <td class="time">{{ booking.start_time }}–{{ booking.end_time }}</td>
                             <td><span class="status{% if booking.cancelled_at %} inactive{% elif booking.outcome == "未到場" %} absent{% elif booking.outcome %} finished{% endif %}">{{ '已取消' if booking.cancelled_at else booking.outcome or ('已報到' if booking.checked_at else '已預約') }}</span></td>
                             <td>
-                                {% if not booking.cancelled_at and not booking.outcome and (booking.slot_date ~ 'T' ~ booking.start_time) > schedule_now %}
+                                {% if booking.id in editable %}
                                 <a class="edit" href="{{ url_for('my_reservations', edit=booking.id) }}">修改預約</a>
-                                <form action="{{ url_for('cancel_my_reservation') }}" method="post">
+                                <form action="{{ url_for('cancel_my_reservation') }}" method="post"
+                                      data-summary="{{ booking.room }} · {{ booking.slot_date }} {{ booking.start_time }}–{{ booking.end_time }}"
+                                      onsubmit="return confirm('確定取消這筆預約？\n' + this.dataset.summary)">
                                     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                                     <input type="hidden" name="reservation_id" value="{{ booking.id }}">
                                     <input type="hidden" name="room" value="{{ booking.room }}">
@@ -285,7 +276,9 @@
                                     <button type="submit">取消預約</button>
                                 </form>
                                 {% else %}
-                                <span aria-label="無可用操作">—</span>
+                                {% if not booking.cancelled_at and not booking.outcome and not booking.checked_at and (booking.slot_date ~ 'T' ~ booking.start_time) > schedule_now %}
+                                <small>距開始不足 3 小時，無法修改或取消</small>
+                                {% else %}<span aria-label="無可用操作">—</span>{% endif %}
                                 {% endif %}
                             </td>
                         </tr>
@@ -338,7 +331,11 @@
         <section class="panel results">
             <h3>{{ '時段查詢結果' if filtered else '本週討論室時段' }}</h3>
             {% for category, message in get_flashed_messages(with_categories=true) %}
-            <p class="{{ 'filter-error' if category == 'error' else '' }}" role="status">{{ message }}</p>
+            {% if category == "success" %}
+            <div class="booking-toast" role="status"><span aria-hidden="true">✓</span>{{ message }}<button type="button" aria-label="關閉提示">×</button></div>
+            {% else %}
+            <p class="filter-error" role="alert">{{ message }}</p>
+            {% endif %}
             {% endfor %}
             {% if filter_error %}
             <p class="filter-error" role="alert">{{ filter_error }}</p>
@@ -409,6 +406,10 @@
             <dialog id="booking" aria-labelledby="booking-title">
                 <form method="post" action="{{ url_for('create_reservation') }}">
                     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    {% for key in ('start_time', 'end_time', 'people', 'equipment') %}
+                    <input type="hidden" name="filter_{{ key }}" value="{{ filters[key] }}">
+                    {% endfor %}
+                    {% if show_week %}<input type="hidden" name="filter_view" value="week">{% endif %}
                     <input type="hidden" name="room">
                     <input type="hidden" name="date">
                     <input type="hidden" name="start_time">
@@ -435,7 +436,9 @@
                 }
                 days.forEach(button => button.onclick = () => switchDay(button));
                 const today = {{ schedule_now[:10]|tojson }};
-                switchDay(days.find(button => button.dataset.day >= today) || days[days.length - 1]);
+                const selectedDay = {{ request.args.get("selected", "")|tojson }};
+                switchDay(days.find(button => button.dataset.day === selectedDay) ||
+                          days.find(button => button.dataset.day >= today) || days[days.length - 1]);
                 const selectors = document.querySelectorAll('.weekly .choose');
                 selectors.forEach(button => {
                     const normal = button.textContent;

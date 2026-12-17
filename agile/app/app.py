@@ -1,9 +1,9 @@
-from notifications import inbox, retry
+from notifications import inbox, retry, unread_count, staff_count
 from penalties import account
 from attendance import finish, refresh_visible
 
 from db_backend import connect, target
-from datetime import date, time, timedelta
+from datetime import date, datetime, time, timedelta
 from contextlib import closing
 from flask_wtf.csrf import CSRFProtect
 from werkzeug.security import check_password_hash
@@ -59,10 +59,10 @@ def dashboard():
     if "username" not in session:
         return redirect(url_for("home"))
 
+    init_schedule(DB_PATH)
     if session["role"] == "admin":
         return render_template("admin.html")
 
-    init_schedule(DB_PATH)
     filters = {
         key: request.args.get(key, "")
         for key in ("date", "start_time", "end_time")
@@ -147,7 +147,12 @@ def create_reservation():
         flash(error, "error")
     else:
         flash("預約成功。", "success")
-    return redirect(url_for("dashboard", date=slot_date) if slot_date else url_for("dashboard"))
+    if request.form.get("filter_view") == "week":
+        return redirect(url_for("dashboard", view="week", selected=slot_date))
+    filters = {key: request.form["filter_" + key]
+               for key in ("start_time", "end_time", "people", "equipment")
+               if request.form.get("filter_" + key)}
+    return redirect(url_for("dashboard", date=slot_date, **filters))
 
 
 @app.get("/reservations/mine")
@@ -160,12 +165,22 @@ def my_reservations():
 
     init_schedule(DB_PATH)
     reservations = reservations_for_student(DB_PATH, username)
+    now = local_now()
+    cutoff = now + timedelta(hours=3)
+    editable = {row["id"]: row for row in reservations
+                if not row["cancelled_at"] and not row["outcome"] and not row["checked_at"]
+                and datetime.fromisoformat(row["slot_date"] + "T" + row["start_time"]) >= cutoff}
     edit_id = request.args.get("edit", type=int)
-    editing = next((row for row in reservations if row["id"] == edit_id and not row["cancelled_at"]), None)
+    editing = editable.get(edit_id)
     choices = []
     if editing:
-        choices = reschedule_options(DB_PATH, editing["id"], local_now() + timedelta(hours=3))
-    return render_template("student.html", my_bookings=reservations, editing=editing, choices=choices)
+        fields = ("room", "slot_date", "start_time", "end_time")
+        choices = [slot for slot in reschedule_options(DB_PATH, edit_id, now + timedelta(hours=3))
+                   if any(slot[key] != editing[key] for key in fields)]
+    elif edit_id is not None:
+        flash("這筆預約目前無法修改，請確認狀態與時間。", "error")
+    return render_template("student.html", my_bookings=reservations, editing=editing,
+                           choices=choices, editable=editable)
 
 
 @app.post("/reservations/cancel")
@@ -228,6 +243,7 @@ def admin_page():
     if session.get("role") != "admin":
         return "沒有權限進入管理員頁面", 403
 
+    init_schedule(DB_PATH)
     return render_template("admin.html")
 
 
@@ -351,6 +367,35 @@ def admin_reservations():
     ), 400 if error else 200
 
 
+@app.template_global()
+def mail_count():
+    counter = staff_count if session["role"] == "admin" else unread_count
+    return counter(DB_PATH, session["username"])
+
+
+@app.get("/admin/notifications/unread")
+@app.post("/admin/notifications/read")
+def staff_badge():
+    return badge_response("admin", staff_count)
+
+
+@app.get("/notifications/unread")
+@app.post("/notifications/read")
+def student_badge():
+    return badge_response("student", unread_count)
+
+
+def badge_response(role, counter):
+    if not session.get("username") or session.get("role") != role:
+        abort(403)
+    ids = request.get_json() if request.method == "POST" else []
+    if not isinstance(ids, list) or len(ids) > 100 or any(
+        not isinstance(key, str) or len(key) != 32 or not key.isalnum() for key in ids
+    ):
+        abort(400)
+    return {"count": counter(DB_PATH, session["username"], ids)}, 200, {"Cache-Control": "no-store"}
+
+
 @app.get("/notifications")
 def notifications():
     if not session.get("username"):
@@ -360,7 +405,7 @@ def notifications():
     init_schedule(DB_PATH)
     admin = session["role"] == "admin"
     return render_template("notifications.html", admin=admin,
-                           items=inbox(DB_PATH, None if admin else session["username"]))
+                           items=inbox(DB_PATH, None, session["username"]) if admin else inbox(DB_PATH, session["username"]))
 
 
 @app.post("/notifications/<key>/retry")
