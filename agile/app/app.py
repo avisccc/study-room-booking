@@ -127,7 +127,8 @@ def dashboard():
 
 @app.context_processor
 def schedule_clock():
-    return {"schedule_now": local_now().isoformat(timespec="minutes")}
+    now = local_now()
+    return {"schedule_now": now.isoformat(timespec="minutes"), "tomorrow": (now.date() + timedelta(days=1)).isoformat()}
 
 
 @app.post("/reservations")
