@@ -55,6 +55,13 @@
                 </label>
                 <label>開始時間 <input type="time" name="start_time" value="{{ filters.start_time }}"></label>
                 <label>結束時間 <input type="time" name="end_time" value="{{ filters.end_time }}"></label>
+                <label>查詢範圍
+                    <select name="mode">
+                        <option value="all">全部預約</option>
+                        <option value="start" {% if mode == 'start' %}selected{% endif %}>即將開始</option>
+                        <option value="end" {% if mode == 'end' %}selected{% endif %}>使用中／即將結束</option>
+                    </select>
+                </label>
                 <button type="submit">查詢</button>
             </form>
             {% if query_error %}
@@ -164,6 +171,7 @@
 
                 <li><a href="{{ url_for('admin_reservations') }}">查看預約狀況</a></li>
             <li><a href="{{ url_for('admin_points') }}">違規點數管理</a></li>
+            <li><a href="{{ url_for('notifications') }}">通知中心</a></li>
                 <li>管理使用者違規紀錄</li>
             </ul>
         </section>

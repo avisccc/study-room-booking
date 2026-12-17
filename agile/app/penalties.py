@@ -1,3 +1,4 @@
+from notifications import notify
 """F07. All ledger writes share the booking transaction and its write lock."""
 from collections import deque
 from contextlib import closing
@@ -56,6 +57,7 @@ class Ledger:
             self.last = None
 
     def change(self, when, kind, delta, reason, actor="系統", booking=None):
+        previous_until = self.until
         prior = len(self.active)
         if prior + delta < 0:
             raise ValueError("減點不能超過目前有效點數。")
@@ -73,6 +75,22 @@ class Ledger:
         if delta > 0:
             self.db.executemany("INSERT INTO point_units VALUES (?, ?, ?, ?)", [
                 (self.user, self.seq, i, when.isoformat()) for i in range(delta)])
+
+        event = f"points:{self.seq}"
+        message = f"{kind} · {prior} → {len(self.active)} 點"
+        if booking is not None:
+            message += f" · 預約 #{booking}"
+        if self.until != previous_until:
+            if self.until:
+                action = "延長" if previous_until else "啟動"
+                message += f" · {action}停權至 {self.until:%Y/%m/%d %H:%M:%S}"
+            else:
+                message += " · 已解除停權"
+        notify(self.db, event, kind, self.user, message)
+        self.db.execute("UPDATE point_events SET notice_status='linked' WHERE username=? AND seq=?",
+                        (self.user, self.seq))
+        if booking is not None:
+            self.db.execute("UPDATE no_show_points SET notice_status='linked' WHERE booking_id=?", (booking,))
 
     def advance(self, now):
         while True:

@@ -1,0 +1,98 @@
+"""Course Mock Mail only. Writes share the caller's locked transaction."""
+from contextlib import closing
+from datetime import datetime, timedelta
+import os
+from uuid import uuid4
+from zoneinfo import ZoneInfo
+
+from db_backend import connect, lock_write
+
+TABLES = {
+    "notifications": "id, event_key, kind, recipient, body, created, status, attempted, failure",
+    "mail_attempts": "id, mail_id, actor, stamp, result, failure",
+}
+
+
+def init_mail(db):
+    db.execute("""CREATE TABLE IF NOT EXISTS notifications (
+        id TEXT PRIMARY KEY, event_key TEXT NOT NULL, kind TEXT NOT NULL,
+        recipient TEXT NOT NULL, body TEXT NOT NULL, created TEXT NOT NULL,
+        status TEXT NOT NULL, attempted TEXT, failure TEXT,
+        UNIQUE(event_key, kind, recipient))""")
+    db.execute("""CREATE TABLE IF NOT EXISTS mail_attempts (
+        id TEXT PRIMARY KEY, mail_id TEXT NOT NULL REFERENCES notifications(id),
+        actor TEXT NOT NULL, stamp TEXT NOT NULL, result TEXT NOT NULL, failure TEXT)""")
+
+
+def stamp():
+    return datetime.now(ZoneInfo("Asia/Taipei")).replace(tzinfo=None).isoformat()
+
+
+def attempt(db, key, actor):
+    if not db.execute("SELECT 1 FROM notifications WHERE id=? AND status <> '成功'",
+                      (key,)).fetchone():
+        return "找不到可寄送的通知，或已寄送成功。"
+    now = stamp()
+    failed = os.getenv("MOCK_MAIL_MODE") == "fail"
+    status = "失敗" if failed else "成功"
+    reason = "模擬郵件服務暫時無法使用" if failed else None
+    db.execute("UPDATE notifications SET status=?, attempted=?, failure=? WHERE id=?",
+               (status, now, reason, key))
+    db.execute("INSERT INTO mail_attempts VALUES (?, ?, ?, ?, ?, ?)",
+               (uuid4().hex, key, actor, now, status, reason))
+    return reason or "模擬寄送成功。"
+
+
+def notify(db, event, kind, recipient, body):
+    key = uuid4().hex
+    inserted = db.execute("""INSERT INTO notifications
+        (id,event_key,kind,recipient,body,created,status)
+        VALUES (?,?,?,?,?,?,'待寄送') ON CONFLICT DO NOTHING RETURNING id""",
+        (key, event, kind, recipient, body, stamp())).fetchone()
+    if inserted and os.getenv("MOCK_MAIL_MODE") != "pending":
+        attempt(db, key, "系統")
+
+
+def booking_notice(db, key, kind):
+    user, room, day, start, end = db.execute("""SELECT username,room,slot_date,start_time,end_time
+        FROM reservations WHERE id=?""", (key,)).fetchone()
+    event = f"booking:{key}"
+    if kind == "預約修改":
+        event += ":" + uuid4().hex
+    notify(db, event, kind, user, f"預約 #{key} · {room} · {day} {start}–{end} · {kind}")
+
+
+def reminders(db, rows, day, now, mode):
+    if mode not in ("start", "end"):
+        return rows
+    visible = []
+    for row in rows:
+        if row["cancelled_at"] or row["outcome"]:
+            continue
+        start = datetime.fromisoformat(day + "T" + row["start_time"])
+        end = datetime.fromisoformat(day + "T" + row["end_time"])
+        if mode == "start" and now < start and not row["checked_at"]:
+            kind, due = "即將開始", start - now <= timedelta(minutes=30)
+        elif mode == "end" and start <= now < end:
+            kind, due = "即將結束", end - now <= timedelta(minutes=10)
+        else:
+            continue
+        visible.append(row)
+        if due:
+            notify(db, f"booking:{row['id']}", kind, row["username"],
+                   f"{row['room']} · {day} {row['start_time']}–{row['end_time']} · {kind}")
+    return visible
+
+
+def inbox(path, user):
+    with closing(connect(path, named=True)) as db:
+        sql = "SELECT * FROM notifications"
+        if user is not None:
+            sql += " WHERE recipient=?"
+        return db.execute(sql + " ORDER BY created DESC", (user,) if user is not None else ()).fetchall()
+
+
+def retry(path, key, actor):
+    with closing(connect(path)) as db, db:
+        lock_write(db)
+        return attempt(db, key, actor)

@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="zh-Hant">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>通知中心｜討論室預約系統</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f1f7f3;color:#183f34;font:16px/1.6 system-ui,sans-serif}
+header,button{background:#183f34;color:white;padding:16px 5%;font-weight:bold}
+main{width:min(92%,800px);margin:26px auto}a{color:inherit}h1{font-size:26px;margin-bottom:0}
+article{margin:14px 0;border:1px solid #d8e4de;border-radius:16px;padding:20px;background:white;overflow-wrap:anywhere}
+h2{font-size:18px;margin:0}div{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+small{color:#51685f}span{font-size:14px;border-radius:20px;padding:3px 12px;background:#dff2e7}
+.warn{background:#fff0df;color:#8e4419}button{border:0;border-radius:8px;padding:10px 16px;cursor:pointer;margin-top:10px}
+</style>
+<header>討論室預約系統</header>
+<main>
+<a href="{{ url_for('dashboard') }}">← 返回首頁</a>
+<h1>通知中心</h1>
+<p>這裡顯示模擬郵件，不會寄到實際信箱。</p>
+{% for msg in get_flashed_messages() %}<p role="status">{{ msg }}</p>{% endfor %}
+{% for item in items if admin or item.status == '成功' %}
+<article>
+<div><h2>{{ item.kind }}</h2>
+{% if admin %}<span class="{{ 'warn' if item.status != '成功' }}">{{ item.status }}</span>{% endif %}</div>
+<small>{{ item.created[:19].replace('T',' ') }}{% if admin %} · 收件者 {{ item.recipient }}{% endif %}</small>
+<p>{{ item.body }}</p>
+{% if admin %}
+<details><summary>寄送資訊</summary>
+<small>事件 {{ item.event_key }}<br>最近嘗試 {{ item.attempted[:19].replace('T',' ') if item.attempted else '尚未寄送' }}</small>
+</details>
+{% if item.failure %}<p>{{ item.failure }}</p>{% endif %}
+{% if item.status != '成功' %}
+<form method="post" action="{{ url_for('retry_notification', key=item.id) }}">
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+<button type="submit">{{ '重試' if item.status == '失敗' else '立即寄送' }}</button>
+</form>
+{% endif %}
+{% endif %}
+</article>
+{% else %}<article>目前沒有通知。</article>{% endfor %}
+</main>
+</html>
