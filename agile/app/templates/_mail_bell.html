@@ -1,0 +1,46 @@
+{% set endpoint_name = "staff_badge" if session.role == "admin" else "student_badge" %}
+                {% set total = mail_count() %}
+                <a class="inbox-link" href="{{ url_for('notifications') }}"{% if request.endpoint == 'notifications' %} aria-current="page"{% endif %}>
+                    <svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M18 9a6 6 0 0 0-12 0c0 6-3 6-3 8h18c0-2-3-2-3-8M10 20q2 3 4 0M12 2v1"/></svg>
+                    通知中心<span id="mail-count" aria-live="polite" aria-label="{{ total }} 則未讀"{% if not total %} hidden{% endif %}>{{ '99+' if total > 99 else total }}</span>
+                </a>
+<script>
+(() => {
+    const badge = document.getElementById('mail-count');
+    let busy = false;
+    async function syncInbox() {
+        if (document.hidden || busy) return;
+        busy = true;
+        try {
+            const unseen = Array.from(document.querySelectorAll('article[data-unread]'));
+            do {
+                const batch = unseen.splice(0, 100);
+                const response = await fetch(batch.length ? "{{ url_for(endpoint_name, _method='POST') }}" : "{{ url_for(endpoint_name, _method='GET') }}",
+                    batch.length ? {
+                        method: 'POST',
+                        headers: {'Content-Type':'application/json', 'X-CSRFToken': '{{ csrf_token() }}'},
+                        body: JSON.stringify(batch.map(el => el.dataset.unread))
+                    } : {cache: 'no-store'});
+                if (!response.ok) return;
+                const {count} = await response.json();
+                batch.forEach(el => el.removeAttribute('data-unread'));
+                badge.hidden = !count;
+                badge.textContent = count > 99 ? '99+' : count;
+                badge.setAttribute('aria-label', count + ' 則未讀');
+            } while (unseen.length);
+        } catch {
+            // Keep the previous count when offline and retry on the next refresh.
+        } finally { busy = false; }
+    }
+    document.addEventListener('DOMContentLoaded', () => {
+        if (document.querySelector('article[data-unread]')) syncInbox();
+        document.querySelectorAll('.booking-toast').forEach(toast => {
+            toast.querySelector('button').onclick = () => toast.remove();
+            setTimeout(() => toast.remove(), 5500);
+        });
+    });
+    document.addEventListener('visibilitychange', syncInbox);
+    window.addEventListener('pageshow', e => { if (e.persisted) syncInbox(); });
+    setInterval(syncInbox, 45000);
+})();
+</script>

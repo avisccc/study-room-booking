@@ -3,13 +3,6 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>通知中心｜討論室預約系統</title>
-{% if admin %}
-{% include "_staff.html" %}
-<section class="panel desk">
-<h2>通知中心</h2>
-<p>這裡顯示模擬郵件，不會寄到實際信箱。</p>
-{% else %}
-{% include "_student_style.html" %}
 <style>
 .inbox h2{margin-bottom:4px}
 .inbox .muted{margin:0 0 22px}
@@ -31,6 +24,11 @@
  .notice .event{display:grid;gap:1px}
  .notice time{font-size:13px}
 }
+.desk.inbox .notice{margin:0}
+.desk.inbox .fresh{font-size:12px;color:#116144}
+.desk.inbox .event{display:flex;justify-content:flex-start;gap:8px}
+.desk.inbox .event span{margin-left:auto}
+.desk.inbox details{margin-top:8px}
 </style>
 {% set icons = {
  '預約成立': ('mint','M4 12l5 5L20 6'),
@@ -43,6 +41,13 @@
  '即將開始': ('honey','M12 3a9 9 0 1 0 .01 0M12 7v5l4 2'),
  '即將結束': ('honey','M12 3a9 9 0 1 0 .01 0M12 7v5l4 2')
 } %}
+{% if admin %}
+{% include "_staff.html" %}
+<section class="panel desk inbox">
+<h2>通知中心</h2>
+<p>這裡顯示模擬郵件，不會寄到實際信箱。</p>
+{% else %}
+{% include "_student_style.html" %}
 <body>
 {% include "_student_header.html" %}
 <main>
@@ -52,7 +57,6 @@
 {% endif %}
 {% for msg in get_flashed_messages() %}<p role="status">{{ msg }}</p>{% endfor %}
 {% for item in items if admin or item.status == '成功' %}
-{% if not admin %}
 {% set tone, path = icons.get(item.kind, ('blue','M2 5h20v14H2zM2 5l10 8L22 5')) %}
 <article class="notice {{ tone }}"{% if not item.seen %} data-unread="{{ item.id }}"{% endif %}>
     <div class="icon" aria-hidden="true">
@@ -62,17 +66,12 @@
     <div class="copy">
         <div class="event">
             <b>{{ item.kind }}</b>{% if not item.seen %}<small class="fresh">新通知</small>{% endif %}
-            <time datetime="{{ item.created }}">{{ item.created[:19].replace('T',' ') }}</time>
+            {% if admin %}<span class="{{ 'warn' if item.status == '失敗' else 'pending' if item.status == '待寄送' }}">{{ item.status }}</span>{% endif %}
+            {% if not admin %}<time datetime="{{ item.created }}">{{ item.created[:19].replace('T',' ') }}</time>{% endif %}
         </div>
+        {% if admin %}<small>{{ item.created[:19].replace('T',' ') }} · 收件者 {{ item.recipient }}</small>{% endif %}
         <p>{{ item.body }}</p>
-    </div>
-{% else %}
-<article>
-{% set accents = {'未到場':'alert','即將開始':'reminder','即將結束':'reminder','預約修改':'change','預約取消':'change','館員調整':'adjust'} %}
-<div class="event"><h2 class="{{ accents.get(item.kind, '') }}">{{ item.kind }}</h2>
-<span class="{{ 'warn' if item.status == '失敗' else 'pending' if item.status == '待寄送' }}">{{ item.status }}</span></div>
-<small>{{ item.created[:19].replace('T',' ') }} · 收件者 {{ item.recipient }}</small>
-<p>{{ item.body }}</p>
+{% if admin %}
 <details><summary>寄送資訊</summary>
 <small>事件 {{ item.event_key }}<br>最近嘗試 {{ item.attempted[:19].replace('T',' ') if item.attempted else '尚未寄送' }}</small>
 </details>
@@ -84,6 +83,7 @@
 </form>
 {% endif %}
 {% endif %}
+    </div>
 </article>
 {% else %}<article>目前沒有通知。</article>{% endfor %}
 </section>

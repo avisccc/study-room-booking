@@ -130,3 +130,22 @@ class MailTest(unittest.TestCase):
         self.assertNotIn('data-unread="', self.client.get("/notifications").text)
         self.login("admin", "staff")
         self.assertEqual(read().status_code, 403)
+
+    def test_staff_reads_are_independent(self):
+        self.reserve()
+        self.login("admin", "staff")
+        page = self.client.get("/notifications").text
+        token = re.search(r'name="csrf_token" value="([^"]+)"', page)[1]
+        key = re.search(r'data-unread="([a-f0-9]+)"', page)[1]
+        def read():
+            return self.client.post("/admin/notifications/read", json=[key],
+                                    headers={"X-CSRFToken": token})
+        self.assertEqual(self.client.get("/admin/notifications/unread").json["count"], 1)
+        self.assertEqual(read().json["count"], 0)
+        self.assertEqual(read().json["count"], 0)
+        self.assertNotIn('data-unread="', self.client.get("/notifications").text)
+        self.login("admin", "other")
+        self.assertEqual(self.client.get("/admin/notifications/unread").json["count"], 1)
+        self.login("student", "amy")
+        self.assertEqual(read().status_code, 403)
+        self.assertEqual(self.client.get("/notifications/unread").json["count"], 1)

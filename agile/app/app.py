@@ -1,4 +1,4 @@
-from notifications import inbox, retry, unread_count
+from notifications import inbox, retry, unread_count, staff_count
 from penalties import account
 from attendance import finish, refresh_visible
 
@@ -59,10 +59,10 @@ def dashboard():
     if "username" not in session:
         return redirect(url_for("home"))
 
+    init_schedule(DB_PATH)
     if session["role"] == "admin":
         return render_template("admin.html")
 
-    init_schedule(DB_PATH)
     filters = {
         key: request.args.get(key, "")
         for key in ("date", "start_time", "end_time")
@@ -243,6 +243,7 @@ def admin_page():
     if session.get("role") != "admin":
         return "沒有權限進入管理員頁面", 403
 
+    init_schedule(DB_PATH)
     return render_template("admin.html")
 
 
@@ -367,21 +368,32 @@ def admin_reservations():
 
 
 @app.template_global()
-def student_unread():
-    return unread_count(DB_PATH, session["username"])
+def mail_count():
+    counter = staff_count if session["role"] == "admin" else unread_count
+    return counter(DB_PATH, session["username"])
+
+
+@app.get("/admin/notifications/unread")
+@app.post("/admin/notifications/read")
+def staff_badge():
+    return badge_response("admin", staff_count)
 
 
 @app.get("/notifications/unread")
 @app.post("/notifications/read")
 def student_badge():
-    if not session.get("username") or session.get("role") != "student":
+    return badge_response("student", unread_count)
+
+
+def badge_response(role, counter):
+    if not session.get("username") or session.get("role") != role:
         abort(403)
     ids = request.get_json() if request.method == "POST" else []
     if not isinstance(ids, list) or len(ids) > 100 or any(
         not isinstance(key, str) or len(key) != 32 or not key.isalnum() for key in ids
     ):
         abort(400)
-    return {"count": unread_count(DB_PATH, session["username"], ids)}, 200, {"Cache-Control": "no-store"}
+    return {"count": counter(DB_PATH, session["username"], ids)}, 200, {"Cache-Control": "no-store"}
 
 
 @app.get("/notifications")
@@ -393,7 +405,7 @@ def notifications():
     init_schedule(DB_PATH)
     admin = session["role"] == "admin"
     return render_template("notifications.html", admin=admin,
-                           items=inbox(DB_PATH, None if admin else session["username"]))
+                           items=inbox(DB_PATH, None, session["username"]) if admin else inbox(DB_PATH, session["username"]))
 
 
 @app.post("/notifications/<key>/retry")
