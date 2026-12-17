@@ -1,3 +1,4 @@
+from penalties import TABLES as POINT_TABLES
 """Offline, one-time migration into an empty PostgreSQL database."""
 import sqlite3
 from contextlib import closing
@@ -27,6 +28,7 @@ def migrate(source, url):
             "reservation_outcomes": "booking_id, outcome, recorded_at, reason, actor",
             "no_show_points": "booking_id, username, points, recorded_at, notice_status",
         }
+        optional.update(POINT_TABLES)
         for name, cols in optional.items():
             data[name] = []
             if old.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (name,)).fetchone():
