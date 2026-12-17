@@ -34,6 +34,8 @@ aside{padding:25px 0;position:relative;overflow:hidden}.brand{padding:0 24px;z-i
 h1{font-size:clamp(19px,5.6vw,25px);margin:5px 0 0}.art{position:absolute;width:145px;bottom:-12px;right:-34px;opacity:.28}
 section{padding:27px 24px 32px}h2{font-size:23px}p{margin-bottom:20px;font-size:14px}
 }
+.login-error{margin:14px 0 0;padding:10px 13px;border-radius:8px;background:#fff1ed;color:#962d20;font-size:15px}
+.login-error + .submit{margin-top:16px}
 </style>
 </head>
 <body>
@@ -68,12 +70,15 @@ section{padding:27px 24px 32px}h2{font-size:23px}p{margin-bottom:20px;font-size:
 <form method="post">
 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
 <label for="username">帳號</label>
-<input id="username" name="username" autocomplete="username" autocapitalize="none" placeholder="請輸入帳號" required>
+<input id="username" name="username" value="{{ username or '' }}" autocomplete="username" autocapitalize="none" placeholder="請輸入帳號" required>
 <label for="password">密碼</label>
 <div class="password">
-<input id="password" name="password" type="password" autocomplete="current-password" placeholder="請輸入密碼" required>
+<input id="password" name="password"{% if login_failed %} autofocus aria-describedby="login-error"{% endif %} type="password" autocomplete="current-password" placeholder="請輸入密碼" required>
 <button type="button" id="toggle" aria-controls="password" aria-label="顯示密碼">顯示</button>
 </div>
+{% if login_failed %}
+<div id="login-error" class="login-error" role="alert">登入失敗</div>
+{% endif %}
 <button class="submit" type="submit">登入</button>
 </form>
 </section>
