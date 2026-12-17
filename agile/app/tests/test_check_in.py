@@ -103,3 +103,20 @@ class CheckInTest(unittest.TestCase):
         self.assertIn("已結束", finish().text)
         with closing(connect(self.db)) as db:
             self.assertEqual(db.execute("SELECT COUNT(*) FROM reservation_outcomes").fetchone()[0], 1)
+
+    def test_filtered_availability_releases_only_matching_room(self):
+        with closing(connect(self.db)) as db, db:
+            db.execute("UPDATE reservations SET end_time='11:00' WHERE id=1")
+            db.execute("""INSERT INTO reservations
+                (id, room, slot_date, start_time, end_time, username)
+                VALUES (2, 'B', '2099-01-01', '09:00', '11:00', 'other')""")
+            for room, capacity in [('A', 8), ('B', 2)]:
+                db.execute("INSERT INTO schedule_slots VALUES (?, '2099-01-01','10:00','11:00',0)", (room,))
+                db.execute("INSERT INTO room_profiles VALUES (?, ?, '')", (room, capacity))
+        self.clock.return_value = datetime(2099, 1, 1, 9, 11)
+        self.login("student", "student1")
+        self.client.get("/dashboard?date=2099-01-01&people=6")
+        with closing(connect(self.db)) as db:
+            self.assertEqual([r[0] for r in db.execute("SELECT booking_id FROM reservation_outcomes").fetchall()], [1])
+        from weekly_schedule import slots_for_time_range
+        self.assertFalse(slots_for_time_range(self.db, "2099-01-01")[0]["reserved"])
