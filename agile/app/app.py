@@ -3,7 +3,7 @@ from penalties import account
 from attendance import finish, refresh_visible
 
 from db_backend import connect, target
-from datetime import date, time, timedelta
+from datetime import date, datetime, time, timedelta
 from contextlib import closing
 from flask_wtf.csrf import CSRFProtect
 from werkzeug.security import check_password_hash
@@ -147,7 +147,12 @@ def create_reservation():
         flash(error, "error")
     else:
         flash("預約成功。", "success")
-    return redirect(url_for("dashboard", date=slot_date) if slot_date else url_for("dashboard"))
+    if request.form.get("filter_view") == "week":
+        return redirect(url_for("dashboard", view="week", selected=slot_date))
+    filters = {key: request.form["filter_" + key]
+               for key in ("start_time", "end_time", "people", "equipment")
+               if request.form.get("filter_" + key)}
+    return redirect(url_for("dashboard", date=slot_date, **filters))
 
 
 @app.get("/reservations/mine")
@@ -160,12 +165,22 @@ def my_reservations():
 
     init_schedule(DB_PATH)
     reservations = reservations_for_student(DB_PATH, username)
+    now = local_now()
+    cutoff = now + timedelta(hours=3)
+    editable = {row["id"]: row for row in reservations
+                if not row["cancelled_at"] and not row["outcome"] and not row["checked_at"]
+                and datetime.fromisoformat(row["slot_date"] + "T" + row["start_time"]) >= cutoff}
     edit_id = request.args.get("edit", type=int)
-    editing = next((row for row in reservations if row["id"] == edit_id and not row["cancelled_at"]), None)
+    editing = editable.get(edit_id)
     choices = []
     if editing:
-        choices = reschedule_options(DB_PATH, editing["id"], local_now() + timedelta(hours=3))
-    return render_template("student.html", my_bookings=reservations, editing=editing, choices=choices)
+        fields = ("room", "slot_date", "start_time", "end_time")
+        choices = [slot for slot in reschedule_options(DB_PATH, edit_id, now + timedelta(hours=3))
+                   if any(slot[key] != editing[key] for key in fields)]
+    elif edit_id is not None:
+        flash("這筆預約目前無法修改，請確認狀態與時間。", "error")
+    return render_template("student.html", my_bookings=reservations, editing=editing,
+                           choices=choices, editable=editable)
 
 
 @app.post("/reservations/cancel")

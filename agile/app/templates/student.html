@@ -246,6 +246,7 @@
                 <input type="hidden" name="reservation_id" value="{{ editing.id }}">
                 <label>本週可選的新時段
                     <select name="target" required>
+                        <option value="" disabled selected>請選擇新時段</option>
                         {% for slot in choices %}
                         <option value='{{ [slot.room, slot.slot_date, slot.start_time, slot.end_time] | tojson }}'>
                             {{ slot.slot_date }} {{ slot.start_time }}–{{ slot.end_time }} {{ slot.room }}
@@ -274,9 +275,11 @@
                             <td class="time">{{ booking.start_time }}–{{ booking.end_time }}</td>
                             <td><span class="status{% if booking.cancelled_at %} inactive{% elif booking.outcome == "未到場" %} absent{% elif booking.outcome %} finished{% endif %}">{{ '已取消' if booking.cancelled_at else booking.outcome or ('已報到' if booking.checked_at else '已預約') }}</span></td>
                             <td>
-                                {% if not booking.cancelled_at and not booking.outcome and (booking.slot_date ~ 'T' ~ booking.start_time) > schedule_now %}
+                                {% if booking.id in editable %}
                                 <a class="edit" href="{{ url_for('my_reservations', edit=booking.id) }}">修改預約</a>
-                                <form action="{{ url_for('cancel_my_reservation') }}" method="post">
+                                <form action="{{ url_for('cancel_my_reservation') }}" method="post"
+                                      data-summary="{{ booking.room }} · {{ booking.slot_date }} {{ booking.start_time }}–{{ booking.end_time }}"
+                                      onsubmit="return confirm('確定取消這筆預約？\n' + this.dataset.summary)">
                                     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                                     <input type="hidden" name="reservation_id" value="{{ booking.id }}">
                                     <input type="hidden" name="room" value="{{ booking.room }}">
@@ -285,7 +288,9 @@
                                     <button type="submit">取消預約</button>
                                 </form>
                                 {% else %}
-                                <span aria-label="無可用操作">—</span>
+                                {% if not booking.cancelled_at and not booking.outcome and not booking.checked_at and (booking.slot_date ~ 'T' ~ booking.start_time) > schedule_now %}
+                                <small>距開始不足 3 小時，無法修改或取消</small>
+                                {% else %}<span aria-label="無可用操作">—</span>{% endif %}
                                 {% endif %}
                             </td>
                         </tr>
@@ -409,6 +414,10 @@
             <dialog id="booking" aria-labelledby="booking-title">
                 <form method="post" action="{{ url_for('create_reservation') }}">
                     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    {% for key in ('start_time', 'end_time', 'people', 'equipment') %}
+                    <input type="hidden" name="filter_{{ key }}" value="{{ filters[key] }}">
+                    {% endfor %}
+                    {% if show_week %}<input type="hidden" name="filter_view" value="week">{% endif %}
                     <input type="hidden" name="room">
                     <input type="hidden" name="date">
                     <input type="hidden" name="start_time">
@@ -435,7 +444,9 @@
                 }
                 days.forEach(button => button.onclick = () => switchDay(button));
                 const today = {{ schedule_now[:10]|tojson }};
-                switchDay(days.find(button => button.dataset.day >= today) || days[days.length - 1]);
+                const selectedDay = {{ request.args.get("selected", "")|tojson }};
+                switchDay(days.find(button => button.dataset.day === selectedDay) ||
+                          days.find(button => button.dataset.day >= today) || days[days.length - 1]);
                 const selectors = document.querySelectorAll('.weekly .choose');
                 selectors.forEach(button => {
                     const normal = button.textContent;

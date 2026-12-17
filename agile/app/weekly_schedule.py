@@ -246,8 +246,8 @@ def reservation_error(connection, username, target, now, exclude_id=None):
         return "整段預約必須落在連續的開放時段內。"
 
     settle(connection, now, """(room=? AND slot_date=? AND start_time<? AND end_time>?)
-           OR (username=? AND slot_date=? AND end_time>?)""",
-           (room, slot_date, end_time, start_time, username, now.date().isoformat(), now.strftime("%H:%M")))
+           OR username=?""",
+           (room, slot_date, end_time, start_time, username))
     if exclude_id is None and refresh(connection, username, now).until:
         return "目前停權中，無法建立新預約。"
     occupied = connection.execute(
