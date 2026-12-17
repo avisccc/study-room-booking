@@ -1,3 +1,4 @@
+from penalties import refresh
 from attendance import init_attendance, settle
 from db_backend import connect, target, is_pg, lock_write
 from contextlib import closing
@@ -245,6 +246,8 @@ def reservation_error(connection, username, target, now, exclude_id=None):
     settle(connection, now, """(room=? AND slot_date=? AND start_time<? AND end_time>?)
            OR (username=? AND slot_date=? AND end_time>?)""",
            (room, slot_date, end_time, start_time, username, now.date().isoformat(), now.strftime("%H:%M")))
+    if exclude_id is None and refresh(connection, username, now).until:
+        return "目前停權中，無法建立新預約。"
     occupied = connection.execute(
         """
         SELECT 1 FROM reservations

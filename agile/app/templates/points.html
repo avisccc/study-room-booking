@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="zh-Hant">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+{% set title = '違規點數管理' if admin else '我的點數' %}
+<title>{{ title }}｜討論室預約系統</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f1f7f3;color:#203c34;font:16px/1.65 system-ui,sans-serif}
+header,button{background:#183f34;color:white}header{padding:18px 5%;font-weight:700}
+main{width:min(94%,920px);margin:24px auto}section{background:white;border:1px solid #d8e4de;border-radius:16px;padding:clamp(15px,3vw,28px);margin:18px 0}
+h1{font-size:26px}h2{font-size:19px;margin:0 0 12px}a{color:#165441}
+form,.summary{display:flex;align-items:end;flex-wrap:wrap;gap:14px}
+label{flex:1 1 135px;min-width:0}label.reason{flex:3 1 230px}
+input,button{display:block;width:100%;font:inherit;border-radius:8px;padding:9px 14px;border:1px solid #abc1b6}
+button{width:auto;cursor:pointer;border-color:#183f34}.summary{align-items:center;justify-content:space-between}
+strong{font-size:32px}.blocked{color:#922e20;font-weight:bold}
+article{border-top:1px solid #e0ebe5;padding:14px 0;overflow-wrap:anywhere}
+small{color:#51685f}p{margin:6px 0}
+</style>
+<header>討論室預約系統</header>
+<main>
+<a href="{{ url_for('dashboard') }}">← 返回首頁</a>
+<h1>{{ title }}</h1>
+{% for msg in get_flashed_messages() %}<p role="status">{{ msg }}</p>{% endfor %}
+{% if admin %}
+<section><form method="get">
+<label>學生帳號<input name="username" value="{{ user }}" required></label>
+<button>查詢紀錄</button>
+</form></section>
+{% endif %}
+{% if info %}
+<section>
+<div class="summary">
+<div>{{ user }} · 有效點數<br><strong>{{ info.score }} 點</strong></div>
+{% if info.until %}<span class="blocked">停權至 {{ info.until.strftime('%Y/%m/%d %H:%M:%S') }}</span>
+{% else %}<b>未停權</b>{% endif %}
+</div>
+<p>未到場每次記 1 點。新增點數後達 3 點以上，停權 7 天。</p>
+<small>每隔至少 7 天自動恢復 1 點。自動恢復不會提前解除停權。時間以臺灣時間為準。</small>
+</section>
+{% if admin %}
+<section><h2>調整 {{ user }} 的點數</h2>
+<form method="post">
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+<input type="hidden" name="username" value="{{ user }}">
+<label>加減點數<input type="number" step="1" name="delta" placeholder="例如 1 或 -1" required></label>
+<label class="reason">調整原因<input name="reason" required></label>
+<button>確認調整</button>
+</form></section>
+{% endif %}
+<section><h2>點數與停權紀錄</h2>
+{% for e in info.history %}
+<article>
+<small>{{ e.stamp[:19].replace('T',' ') }}{% if admin %} · {{ e.actor }}{% endif %}</small>
+<p><b>{{ e.kind }}</b>　{{ e.prior }} → {{ e.balance }} 點（{{ '%+d'|format(e.delta) }}）</p>
+{% if admin or e.kind != '館員調整' %}{{ e.reason }}{% endif %}
+{% if e.suspended_until %}<p>當時停權至 {{ e.suspended_until[:19].replace('T',' ') }}</p>{% endif %}
+</article>
+{% else %}<p>目前沒有異動紀錄。</p>{% endfor %}
+</section>
+{% endif %}
+</main>
+</html>

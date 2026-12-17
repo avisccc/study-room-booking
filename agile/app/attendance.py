@@ -1,6 +1,7 @@
 """All transitions run under the caller's booking write lock."""
 from contextlib import closing
 from datetime import datetime, timedelta
+from penalties import init_points, refresh
 from db_backend import connect, lock_write
 
 
@@ -15,7 +16,7 @@ def init_attendance(db):
         username TEXT NOT NULL, points INTEGER NOT NULL CHECK(points=1),
         recorded_at TEXT NOT NULL, notice_status TEXT NOT NULL
     )""")
-
+    init_points(db)
 
 def record(db, key, now, reason, actor="system", absent=None):
     stamp = now.isoformat()
@@ -25,6 +26,7 @@ def record(db, key, now, reason, actor="system", absent=None):
     if absent is not None:
         db.execute("INSERT INTO no_show_points VALUES (?, ?, 1, ?, 'pending')",
                    (key, absent, stamp))
+        refresh(db, absent, now)
 
 
 def settle(db, now, scope, params):

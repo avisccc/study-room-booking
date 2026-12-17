@@ -1,3 +1,4 @@
+from penalties import account
 from attendance import finish, refresh_visible
 
 from db_backend import connect, target
@@ -345,6 +346,42 @@ def admin_reservations():
     return render_template(
         "admin.html", bookings=bookings, filters=filters, room_choices=room_choices, query_error=error,
     ), 400 if error else 200
+
+
+@app.get("/points")
+def my_points():
+    if "username" not in session:
+        return redirect(url_for("home"))
+    if session.get("role") != "student":
+        abort(403)
+    init_schedule(DB_PATH)
+    user = session["username"]
+    return render_template("points.html", admin=False, user=user,
+                           info=account(DB_PATH, user, local_now))
+
+
+@app.route("/admin/points", methods=["GET", "POST"])
+def admin_points():
+    if "username" not in session:
+        return redirect(url_for("home"))
+    if session.get("role") != "admin":
+        abort(403)
+    init_schedule(DB_PATH)
+    post = request.method == "POST"
+    user = (request.form if post else request.args).get("username", "").strip()
+    info = None
+    try:
+        if post:
+            account(DB_PATH, user, local_now, request.form.get("delta", ""),
+                    request.form.get("reason", ""), session["username"])
+            flash("點數已調整。")
+            return redirect(url_for("admin_points", username=user))
+        if user:
+            info = account(DB_PATH, user, local_now)
+    except ValueError as error:
+        flash(str(error))
+        return render_template("points.html", admin=True, user=user, info=None), 400
+    return render_template("points.html", admin=True, user=user, info=info)
 
 
 # 登出功能
