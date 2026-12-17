@@ -48,7 +48,7 @@ def home():
 
             return redirect(url_for("dashboard"))
 
-        return "帳號或密碼錯誤！"
+        return render_template("login.html", login_failed=True, username=username)
 
     return render_template("login.html")
 
