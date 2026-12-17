@@ -310,36 +310,7 @@
                 <a href="{{ url_for('dashboard', view='week') }}"{% if show_week %} aria-current="true"{% endif %}>看本週</a>
             </nav>
             </div>
-            <svg class="study" viewBox="0 0 430 178" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
-              <defs>
-                <clipPath id="pane"><path d="M125 154V91a84 84 0 0 1 168 0v63Z"/></clipPath>
-                <g id="chair"><path d="M4 177l6-38h43l8 38" fill="none" stroke="#244e42" stroke-width="5"/>
-                <rect y="102" width="54" height="43" rx="13" fill="#40826c"/><rect x="3" y="144" width="62" height="8" rx="4" fill="#28604d"/></g>
-              </defs>
-              <g clip-path="url(#pane)">
-                <rect x="125" width="168" height="158" fill="#fff9e7"/>
-                <circle cx="249" cy="51" r="19" fill="#f8c66b"/>
-                <path d="M121 75q56-32 110 3t80-8v88H120" fill="#c4dfb6"/>
-                <path d="M118 103q60 12 110-15t82-26v91H119" fill="#7bb299"/>
-                <path d="M111 104q39-25 97 0t100-4v56H111" fill="#4c907b"/>
-                <path d="M208 0v153M119 67h180" stroke="#fffdf4" stroke-width="6"/>
-              </g>
-              <path d="M125 154V91a84 84 0 0 1 168 0v63" stroke="#fffdf6" stroke-width="6" fill="none"/>
-              <path d="M321 0v47" stroke="#385d51" stroke-width="2"/><circle cx="321" cy="55" r="10" fill="#fff7cf"/>
-              <path d="M295 53a26 19 0 0 1 52 0Z" fill="#db9353"/>
-              <path d="M0 177h430" stroke="#b6d6c6" stroke-width="3"/>
-              <path d="M111 178l8-59h180l11 59" fill="none" stroke="#254941" stroke-width="7"/>
-              <rect x="92" y="115" width="228" height="10" rx="5" fill="#da995f"/>
-              <path d="M197 113h46l7-33h-46z" fill="#315c50"/><path d="M182 114h59" stroke="#24483d" stroke-width="3"/>
-              <circle cx="225" cy="97" r="3" fill="#dcefe1"/>
-              <path d="M147 111h39m-36-8h41" stroke="#f1b462" stroke-width="7"/><path d="M145 107h39" stroke="#fff9e7" stroke-width="4"/>
-              <path d="M264 98h14v17h-14z" fill="#fef6dd"/><circle cx="279" cy="106" r="4" fill="none" stroke="#fef6dd" stroke-width="3"/>
-              <use href="#chair" x="105"/><use href="#chair" transform="translate(309 0) scale(-1 1)"/>
-              <path d="M363 147q-2-48 13-78m-14 67-25-38m27 29 26-29" fill="none" stroke="#285541" stroke-width="3"/>
-              <path d="M363 122q-34-5-34-39 29 7 34 39M366 102q-9-30 18-48 3 28-18 48" fill="#42886a"/>
-              <path d="M365 132q8-38 38-41-10 35-38 41" fill="#76ac72"/>
-              <path d="M344 137h40l-6 40h-28z" fill="#d48654"/>
-            </svg>
+            {% include "_study_art.html" %}
         </section>
         <section class="panel search">
             <form class="schedule-filter" action="{{ url_for('dashboard') }}" method="get">

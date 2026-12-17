@@ -5,23 +5,9 @@
 {% set title = '違規點數管理' if admin else '我的點數' %}
 <title>{{ title }}｜討論室預約系統</title>
 {% if admin %}
-<style>
-*{box-sizing:border-box}body{margin:0;background:#f1f7f3;color:#203c34;font:16px/1.65 system-ui,sans-serif}
-header,button{background:#183f34;color:white}header{padding:18px 5%;font-weight:700}
-main{width:min(94%,920px);margin:24px auto}section{background:white;border:1px solid #d8e4de;border-radius:16px;padding:clamp(15px,3vw,28px);margin:18px 0}
-h1{font-size:26px}h2{font-size:19px;margin:0 0 12px}a{color:#165441}
-form,.summary{display:flex;align-items:end;flex-wrap:wrap;gap:14px}
-label{flex:1 1 135px;min-width:0}label.reason{flex:3 1 230px}
-input,button{display:block;width:100%;font:inherit;border-radius:8px;padding:9px 14px;border:1px solid #abc1b6}
-button{width:auto;cursor:pointer;border-color:#183f34}.summary{align-items:center;justify-content:space-between}
-strong{font-size:32px}.blocked{color:#922e20;font-weight:bold}
-article{border-top:1px solid #e0ebe5;padding:14px 0;overflow-wrap:anywhere}
-small{color:#51685f}p{margin:6px 0}
-</style>
-<header>討論室預約系統</header>
-<main>
-<a href="{{ url_for('dashboard') }}">← 返回首頁</a>
-<h1>{{ title }}</h1>
+{% include "_staff.html" %}
+<section class="panel desk">
+<h2>違規點數管理</h2>
 {% else %}
 {% include "_student_style.html" %}
 <body>
@@ -73,7 +59,7 @@ small{color:#51685f}p{margin:6px 0}
 {% else %}<p>目前沒有異動紀錄。</p>{% endfor %}
 </section>
 {% endif %}
-{% if not admin %}</section>{% endif %}
+</section>
 </main>
 </body>
 </html>

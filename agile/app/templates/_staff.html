@@ -1,0 +1,108 @@
+{% include "_student_style.html" %}
+<style>
+.staff .top nav{gap:20px}
+.staff .top h1{white-space:nowrap}
+.top button{cursor:pointer}
+.staff .top button:hover{background:#295a4a}
+.staff-intro{position:relative;overflow:hidden;padding:32px;background:linear-gradient(115deg,#dbf0e4,#edf6e9 62%,#dfefe3);border-radius:20px;margin-bottom:22px}
+.staff-intro .study{height:96%;position:absolute;bottom:0;right:4%;max-width:45%}
+.staff-intro h2{font-size:30px;margin:6px 0}
+.staff-intro p{color:#47655b;margin:0}
+.staff-intro small{letter-spacing:.06em;color:#246148;font-weight:600}
+.shortcuts{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+.shortcuts a{display:flex;align-items:center;gap:18px;margin:0;color:inherit;text-decoration:none;transition:box-shadow .18s,border-color .18s}
+.shortcuts a:hover{border-color:#8cb6a4;box-shadow:0 6px 20px #17453210}
+.shortcuts svg{flex:none;background:var(--wash);color:var(--ink);width:54px;height:54px;padding:13px;border-radius:16px}
+.shortcuts strong{display:block;font-size:20px;margin-bottom:4px}
+.shortcuts small,.desk small,.desk p{color:#526d62;font-size:14px}
+.shortcuts i{margin-left:auto;font:24px system-ui;color:#4e7767}
+.desk a{color:#17634e;text-underline-offset:4px}
+.desk h2{font-size:24px;margin:0 0 16px}
+.desk h3{margin:0 0 8px}
+.desk section,.desk article{margin-top:18px}
+.desk .balance{background:#edf6f0;border-radius:12px;padding:20px}
+.desk .summary,.desk .event{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px}
+.desk .summary strong{font-size:29px}
+.desk .event h2{font-size:18px;margin:0}
+.desk article .event h2{border-left:4px solid #3d9674;padding-left:10px}
+.desk article .event .alert{border-color:#da694e;color:#963b29}
+.desk article .event .reminder{border-color:#edb145;color:#965302}
+.desk article .event .change{border-color:#689bd8;color:#235fa1}
+.desk article .event .adjust{border-color:#a582dc;color:#67449c}
+.desk article .event .pending{background:#fff0cf;color:#965302}
+.desk article{overflow-wrap:anywhere;border-top:1px solid #dfebe5;padding-top:16px}
+.desk p{margin:6px 0 14px}
+.desk .opening-form,.desk section form{display:flex;flex-wrap:wrap;gap:12px;align-items:end}
+.desk label{min-width:0;flex:1 1 125px;font-size:14px;font-weight:600}
+.desk input:not([type=checkbox]),.desk select,.desk button{font:inherit;padding:9px 12px;border:1px solid #c6d8cf;border-radius:9px;min-height:44px;background:#fbfdfc;color:#174334}
+.desk input:not([type=checkbox]),.desk select{display:block;width:100%;margin-top:6px;font-weight:400;font-size:16px;min-width:0}
+.desk button{cursor:pointer;color:white;background:#17634e;border-color:#17634e;white-space:nowrap;font-size:15px}
+.desk button:hover{background:#123d32}
+.desk button[name=active][value="0"]{color:#913d31;border-color:#e9cec6;background:white}
+.desk summary{color:#17634e;font-size:14px;cursor:pointer;font-weight:600}
+.desk .profile,.desk form.opening-form{margin:12px 0 20px}
+.desk table{width:100%;border-collapse:collapse;text-align:left}
+.desk th,.desk td{padding:14px;border-bottom:1px solid #e1ebe6;overflow-wrap:anywhere}
+.desk th{background:#edf5f1;color:#45655a;font-size:14px}
+.desk th:first-child{border-radius:10px 0 0 10px}
+.desk th:last-child{border-radius:0 10px 10px 0}
+.desk td:first-child{width:20%}
+.desk .rooms td:first-child{width:65%}
+.desk .rooms td:last-child{text-align:right}
+.desk .rooms th:last-child{text-align:right}
+.desk td form:not(.profile){display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+.desk td button{min-height:36px;padding:6px 14px}
+.desk td:first-child strong{font-size:17px}
+.desk .status,.desk .event span,.desk [role=status]{background:#e2f4eb;color:#17634e;border-radius:20px;padding:4px 11px;font-size:14px;font-weight:600;display:inline-block}
+.desk [role=status]{padding:10px 14px;border-radius:8px}
+.desk .inactive{color:#53625e;background:#edf0ef}
+.desk .finished{color:#375780;background:#e7f1fb}
+.desk .blocked,.desk .error,.desk .event .warn{color:#963b29;background:#fcebe4}
+.desk details[open]{padding:10px;background:#f5f9f7;border-radius:10px;margin-top:6px}
+.desk input[type=checkbox]{accent-color:#175340}
+.desk article form{margin-top:10px}
+@media(max-width:930px){
+ .staff .top{flex-wrap:wrap;gap:6px;padding:14px 0 8px}
+ .staff .top nav{order:3;width:100%;justify-content:space-between;gap:5px}
+ .shortcuts{grid-template-columns:1fr}
+}
+@media(max-width:700px){
+ .staff .top nav{overflow-x:auto;gap:8px}
+ .staff .top a{white-space:nowrap;font-size:clamp(12px,3.5vw,14px)}
+ .staff-intro{padding:20px 16px}
+ .staff-intro h2{font-size:24px}
+ .staff-intro p{font-size:14px;max-width:53%}
+ .staff-intro .study{right:0;height:auto}
+ .shortcuts{gap:12px}
+ .shortcuts a{gap:12px;padding:18px 14px}
+ .shortcuts strong{font-size:17px}
+ .shortcuts svg{width:44px;height:44px;padding:10px}
+ .shortcuts small{font-size:13px}
+ .desk table,.desk tbody{display:block}
+ .desk thead{display:none}
+ .desk tr{display:grid;grid-template-columns:1fr auto;gap:6px 10px;padding:14px 0;align-items:center;border-top:1px solid #dfeae4}
+ .desk td,.desk td:first-child,.desk .rooms td:first-child{width:auto;min-width:0;border:none;padding:0}
+ .desk .rooms td:first-child{grid-column:1/-1}
+ .desk .rooms td:last-child form{justify-content:end}
+ .desk .table-wrap td:last-child{grid-column:1/-1}
+ .desk .table-wrap td:nth-child(3){grid-column:1/-1;color:#526d62}
+ .desk button:not(td button){flex:1 1 100%}
+ .desk .opening-form label{flex:1 1 42%}
+}
+</style>
+<body>
+<header class="page-header staff">
+<div class="top">
+{% include "_brand.html" %}
+<nav aria-label="館員選單">
+{% for endpoint, label in [('admin_page','館員首頁'),('admin_rooms','討論室'),('admin_reservations','預約查詢'),('admin_points','違規點數'),('notifications','通知中心')] %}
+<a href="{{ url_for(endpoint) }}"{% if request.endpoint == endpoint or (endpoint == 'admin_page' and request.endpoint == 'dashboard') %} aria-current="page"{% endif %}>{{ label }}</a>
+{% endfor %}
+</nav>
+<form action="{{ url_for('logout') }}" method="post">
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+<button type="submit">登出</button>
+</form>
+</div>
+</header>
+<main>
