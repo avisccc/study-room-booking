@@ -1,20 +1,91 @@
-<!DOCTYPE html>
-<html lang="zh-TW">
+<!doctype html>
+<html lang="zh-Hant">
 <head>
-    <meta charset="UTF-8">
-    <title>討論室預約系統</title>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>登入｜討論室預約系統</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;min-height:100svh;display:grid;place-items:center;background:#edf4ef;color:#173f32;font:16px/1.6 system-ui,"Microsoft JhengHei",sans-serif;padding:24px}
+main{width:min(100%,900px);border-radius:24px;background:white;display:grid;grid-template-columns:46% 54%;box-shadow:0 18px 60px #173f3215;overflow:hidden}
+aside{background:#153f34;color:#fff;display:flex;flex-direction:column;justify-content:space-between;padding:48px 0 0}
+.brand{padding:0 32px 0 38px}
+small{display:block;letter-spacing:.19em;color:#b9dbca;font-size:11px;font-weight:650}
+h1{font-size:clamp(23px,3vw,31px);margin:9px 0;letter-spacing:.035em}
+.art{width:100%;display:block;margin-top:30px}
+section{padding:54px clamp(32px,6vw,68px);align-self:center}
+h2{font-size:28px;margin:0 0 5px}
+p{margin:0 0 28px;color:#586e66;font-size:15px}
+label{display:block;font-size:15px;font-weight:600;margin:18px 0 6px}
+button,input{font:inherit}
+input{width:100%;border:1px solid #bdcec5;border-radius:10px;padding:12px 14px;line-height:24px;color:#18392f;background:#fbfdfb}
+input::placeholder{color:#77867e}
+:focus-visible{outline:3px solid #71b89c;outline-offset:2px}
+.password{position:relative}
+#password{padding-right:62px}
+button{cursor:pointer;border:none}
+#toggle{position:absolute;right:4px;top:4px;background:transparent;color:#23644e;font-size:14px;min-height:42px;padding:0 10px;border-radius:7px}
+#toggle:hover{background:#e9f3ed}
+.submit{margin-top:30px;width:100%;padding:13px;border-radius:10px;background:#175340;color:white;font-weight:650;letter-spacing:.12em}
+.submit:hover{background:#103f30}
+@media(max-width:730px){
+body{padding:15px}main{max-width:450px;display:block;border-radius:18px}
+aside{padding:25px 0;position:relative;overflow:hidden}.brand{padding:0 24px;z-index:1}
+h1{font-size:clamp(19px,5.6vw,25px);margin:5px 0 0}.art{position:absolute;width:145px;bottom:-12px;right:-34px;opacity:.28}
+section{padding:27px 24px 32px}h2{font-size:23px}p{margin-bottom:20px;font-size:14px}
+}
+</style>
 </head>
 <body>
-    <h1>討論室預約系統</h1>
-    <h2>使用者登入</h2>
-
-    
-<form method="POST">
-     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-    <p>帳號：<input type="text" name="username" required></p>
-    <p>密碼：<input type="password" name="password" required></p>
-    <button type="submit">登入</button>
+<main>
+<aside>
+<div class="brand"><small>STUDY ROOM BOOKING</small><h1>討論室預約系統</h1></div>
+<svg class="art" aria-hidden="true" viewBox="0 0 400 340" fill="none">
+<path fill="#215747" d="M0 287 400 245v95H0z"/>
+<path fill="#8fc5ae" d="M103 221V118a98 98 0 0 1 196 0v103z"/>
+<circle cx="234" cy="93" r="34" fill="#ffdc9c"/>
+<path fill="#62a38b" d="M103 169q33-50 91-23t105-28v103H103z"/>
+<path fill="#397d68" d="M103 188q61 12 109-21t87-12v66H103z"/>
+<path stroke="#153f34" stroke-width="6" d="M201 18v203M102 116h198"/>
+<path stroke="#a7cfb8" stroke-width="2" d="M40 284v-73m0 48-18-26m18 7 15-29"/>
+<path fill="#82b899" d="M40 227q-23-18-4-46 15 22 4 46m-2 31q-30-6-30-31 22 1 30 31m6-23q0-30 25-39 1 27-25 39"/>
+<path fill="#dc9965" d="M19 263h44l-6 44H25z"/>
+<path stroke="#092e27" stroke-width="9" d="M126 232 112 311m166-79 14 79"/>
+<rect x="81" y="223" width="242" height="14" rx="6" fill="#e5ad76"/>
+<path d="M160 222h78l-7-43h-78z" fill="#f3e5c6"/><circle cx="195" cy="200" r="5" fill="#d1bc97"/>
+<path stroke="#f5d295" stroke-width="5" d="M251 216h37m-30-8h33"/>
+<path stroke="#092e27" stroke-width="6" d="M87 278 81 321m66-43 7 43m109-43-6 43m65-43 7 43"/>
+<rect x="75" y="243" width="83" height="43" rx="15" fill="#6eaa93"/>
+<rect x="251" y="243" width="83" height="43" rx="15" fill="#6eaa93"/>
+<path stroke="#d4d9bc" stroke-width="2" d="M324 0v83"/>
+<path fill="#ecae6e" d="M295 106a29 29 0 0 1 58 0z"/>
+<path fill="#ffe4a6" d="M314 106a10 10 0 0 0 20 0z"/>
+</svg>
+</aside>
+<section>
+<h2>使用者登入</h2>
+<p>請使用學生或館員帳號登入。</p>
+<form method="post">
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+<label for="username">帳號</label>
+<input id="username" name="username" autocomplete="username" autocapitalize="none" placeholder="請輸入帳號" required>
+<label for="password">密碼</label>
+<div class="password">
+<input id="password" name="password" type="password" autocomplete="current-password" placeholder="請輸入密碼" required>
+<button type="button" id="toggle" aria-controls="password" aria-label="顯示密碼">顯示</button>
+</div>
+<button class="submit" type="submit">登入</button>
 </form>
-
+</section>
+</main>
+<script>
+const toggle=document.getElementById('toggle'),field=document.getElementById('password');
+toggle.addEventListener('click',()=>{
+ const visible=field.type==='password';
+ field.type=visible?'text':'password';
+ toggle.textContent=visible?'隱藏':'顯示';
+ toggle.setAttribute('aria-label',toggle.textContent+'密碼');
+});
+</script>
 </body>
 </html>

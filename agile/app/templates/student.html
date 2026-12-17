@@ -64,16 +64,25 @@
         th { background: #eaf2ec; }
         td { border-bottom: 1px solid #e3eae5; }
         tbody tr:last-child td { border-bottom: 0; }
-        .reserve-form { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; }
-        .reserve-form label { display: grid; gap: 3px; font-size: .85rem; }
-        .reserve-form input[type="time"] {
-            font: inherit;
-            min-height: 38px;
-            border: 1px solid #aebfb4;
-            border-radius: 8px;
-            padding: 5px 7px;
-            background: #fff;
-        }
+        .weekly .book, .confirm-book { background: #18543f; color: white; border-color: #18543f; font-weight: 600; }
+        .weekly .book:hover, .confirm-book:hover { background: #103e30; }
+        .weekly .book { padding: 7px 17px; }
+        .weekly td:last-child,.weekly th:last-child { text-align: center; }
+        .weekly .status { white-space: nowrap; }
+        #booking { color: #173f32; border: 0; padding: 24px; width: min(430px, 94vw); border-radius: 18px; box-shadow: 0 18px 72px #09271e40; }
+        #booking::backdrop { background: #08281f80; }
+        #booking h2 { margin-bottom: 4px; overflow-wrap: anywhere; }
+        #booking p { margin: 0 0 18px; color: #48665b; }
+        #booking fieldset { border: none; margin: 0; padding: 0; min-width: 0; }
+        #booking legend { font-weight: 600; padding: 0 0 4px; }
+        #booking label { display: flex; align-items: center; gap: 10px; padding: 11px; border: 1px solid #cfddd4; border-radius: 9px; margin: 7px 0; cursor: pointer; }
+        #booking label:has(:checked) { border-color: #207453; background: #edf8f1; }
+        #booking input { accent-color: #18543f; }
+        #booking strong { margin-left: auto; font-variant-numeric: tabular-nums; }
+        #booking footer { display: flex; gap: 10px; margin-top: 19px; }
+        .confirm-book { flex: 1; }
+        #booking button:disabled { opacity: .6; cursor: wait; }
+        #booking small { color: #536c61; }
         .date, .time { white-space: nowrap; font-variant-numeric: tabular-nums; }
         .status {
             display: inline-block;
@@ -103,6 +112,47 @@
             th, td { padding: 10px 8px; }
             table { min-width: 360px; }
         }
+        .weekly th, .weekly .capacity { white-space: nowrap; }
+        .weekly .capacity { text-align: center; }
+        .weekly .room, .weekly .equipment { min-width: 6em; overflow-wrap: anywhere; }
+        @media (max-width: 960px) {
+            .weekly th, .weekly td { padding: 12px 7px; }
+            .weekly { font-size: .9rem; }
+        }
+        .schedule-filter .room-options { flex: 1 0 100%; display: flex;
+            flex-wrap: wrap; gap: 12px; align-items: end; }
+        .room-options label:last-of-type { flex: 3 1 190px; }
+        .room-options input { min-width: 0; }
+        .days { display:flex; flex-wrap:wrap; gap:6px; margin:16px 0; }
+        .days button { padding:7px 12px; font-variant-numeric:tabular-nums; }
+        .days button[aria-pressed=true], .weekly .choose { color:white; background:#175340; border-color:#175340; }
+        .weekly .choose { padding:7px 14px; }
+        .weekly .choose:hover { background:#103c2f; }
+        .weekly .choose[aria-expanded=true] { background:#e3f1e9; color:#184537; border-color:#abc7b8; }
+        .weekly .room { min-width:4em; font-size:1.07em; }
+        .weekly .equipment { max-width:16em; }
+        .weekly .times td { background:#f6faf7; text-align:left; padding:16px; }
+        .times p { margin:0 0 10px; font-weight:600; }
+        .time-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(108px,1fr)); gap:8px; }
+        .weekly .time-grid button { padding:10px 4px; font-size:.9rem; font-variant-numeric:tabular-nums; }
+        .weekly .time-grid .book { color:#12553a; background:white; border-color:#9abfad; }
+        .weekly .time-grid .book:hover { color:white; background:#175340; }
+        .time-grid button:disabled { color:#707a74; background:#ebeeec; border-color:#e2e6e3; cursor:default; }
+        .time-grid small { display:block; }
+        .weekly .status { font-size:.85rem; }
+        @media(max-width:650px) {
+            .weekly,.weekly tbody { display:block; min-width:0; }
+            .weekly thead { display:none; }
+            .weekly .summary { display:grid; grid-template-columns:auto 1fr auto; align-items:center; gap:5px 10px; border-bottom:1px solid #dbe6de; padding:14px 0; }
+            .weekly .summary td { padding:0; border:none; min-width:0; }
+            .weekly .summary .capacity { text-align:left; }
+            .weekly .summary .equipment { grid-column:1/3; grid-row:2; font-size:.88rem; color:#536c61; }
+            .weekly .summary td:nth-child(4) { grid-column:1/3; grid-row:3; }
+            .weekly .summary td:last-child { grid-column:3; grid-row:1/4; }
+            .weekly .times:not([hidden]), .weekly .times td { display:block; }
+            .weekly .times td { padding:12px 6px; }
+        }
+        .weekly [hidden], .day-panel[hidden] { display:none; }
     </style>
     <title>{{ '我的預約' if my_bookings is defined else '學生首頁' }}</title>
 </head>
@@ -196,7 +246,16 @@
                 <label>結束時間
                     <input type="time" name="end_time" value="{{ filters.end_time }}">
                 </label>
-                <button type="submit">查詢</button>
+                <div class="room-options">
+                    <label>使用人數
+                        <input type="number" name="people" min="1" max="2147483647" placeholder="不限" value="{{ filters.people }}">
+                    </label>
+                    <label>需要的設備（選填）
+                        <input name="equipment" placeholder="例如 白板、投影機" value="{{ filters.equipment }}">
+                    </label>
+                    <button type="submit">查詢</button>
+                    <a href="{{ url_for('dashboard') }}">清除</a>
+                </div>
             </form>
             {% for category, message in get_flashed_messages(with_categories=true) %}
             <p class="{{ 'filter-error' if category == 'error' else '' }}" role="status">{{ message }}</p>
@@ -207,40 +266,141 @@
             <p>{{ '沒有符合條件的開放時段。' if filtered else ('本週沒有開放時段。' if show_week else '今天沒有開放時段。') }}</p>
             {% endif %}
             {% if slots %}
-            <div class="table-wrap">
-            <table>
-                <thead>
-                    <tr><th>日期</th><th>討論室</th><th>時段</th><th>狀態</th><th>操作</th></tr>
-                </thead>
+            {% set days = slots|groupby('slot_date') %}
+            <div class="days" aria-label="有開放時段的日期">
+                {% for day, rows in days %}
+                <button type="button" data-day="{{ day }}" aria-controls="day-{{ day }}">{{ day if days|length == 1 else day[5:]|replace('-', '/') }}</button>
+                {% endfor %}
+            </div>
+            {% for day, rows in days %}
+            <div class="day-panel" id="day-{{ day }}">
+            <table class="weekly" aria-label="{{ day }} 討論室">
+                <thead><tr><th>討論室</th><th class="capacity">容納人數</th><th>設備</th><th>可用時段</th><th>操作</th></tr></thead>
                 <tbody>
-                    {% for slot in slots %}
-                    <tr>
-                        <td class="date">{{ slot.slot_date }}</td>
-                        <td>{{ slot.room }}</td>
-                        <td class="time">{{ slot.start_time }}–{{ slot.end_time }}</td>
-                        {% set started = (slot.slot_date ~ 'T' ~ slot.start_time) <= schedule_now %}
-                        <td><span class="status{% if slot.reserved or started %} reserved{% endif %}">{{ '已預約' if slot.reserved else ('已開始' if started else '可預約') }}</span></td>
-                        <td>
-                            {% if not slot.reserved and not started %}
-                            <form class="reserve-form" action="{{ url_for('create_reservation') }}" method="post">
-                                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                                <input type="hidden" name="room" value="{{ slot.room }}">
-                                <input type="hidden" name="date" value="{{ slot.slot_date }}">
-                                <input type="hidden" name="start_time" value="{{ slot.start_time }}">
-                                <label>結束時間
-                                    <input type="time" name="end_time" value="{{ slot.end_time }}" step="3600" required>
-                                </label>
-                                <button type="submit">預約</button>
-                            </form>
-                            {% else %}
-                            <span aria-label="無可用操作">—</span>
-                            {% endif %}
-                        </td>
-                    </tr>
+                {% for room, hours in rows|groupby('room', case_sensitive=true) %}
+                    {% set slot = hours[0] %}
+                    {% set panel = day ~ '-' ~ loop.index %}
+                    {% set count = namespace(free=0) %}
+                    {% for hour in hours %}
+                        {% if not hour.reserved and day ~ 'T' ~ hour.start_time > schedule_now %}
+                            {% set count.free = count.free + 1 %}
+                        {% endif %}
                     {% endfor %}
+                    <tr class="summary">
+                        <td class="room"><strong>{{ room }}</strong></td>
+                        <td class="capacity">{{ (slot.capacity|string ~ ' 人') if slot.capacity else '未設定' }}</td>
+                        <td class="equipment">{{ slot.equipment or '未列設備' }}</td>
+                        <td>{% if count.free %}<span class="status">可預約 {{ count.free }} 段</span>{% else %}<span class="status reserved">無可用時段</span>{% endif %}</td>
+                        <td><button type="button" class="choose" aria-expanded="false" aria-controls="hours-{{ panel }}">{{ '選時段' if count.free else '查看時段' }}</button></td>
+                    </tr>
+                    <tr class="times" id="hours-{{ panel }}" hidden><td colspan="5">
+                        <p>{{ day }}　{{ room }} · {{ '選擇開始時段' if count.free else '時段狀態' }}</p>
+                        <div class="time-grid">
+                        {% for hour in hours %}
+                            {% if not hour.reserved and day ~ 'T' ~ hour.start_time > schedule_now %}
+                            <button type="button" class="book" aria-haspopup="dialog"
+                                data-room="{{ room }}" data-date="{{ day }}"
+                                data-start="{{ hour.start_time }}" data-end="{{ hour.end_time }}">{{ hour.start_time }}–{{ hour.end_time }}</button>
+                            {% else %}
+                            <button type="button" disabled>{{ hour.start_time }}–{{ hour.end_time }}<small class="status reserved">{{ '已預約' if hour.reserved else '已開始' }}</small></button>
+                            {% endif %}
+                        {% endfor %}
+                        </div>
+                    </td></tr>
+                {% endfor %}
                 </tbody>
             </table>
             </div>
+            {% endfor %}
+            <noscript>請開啟 JavaScript 以選擇預約時長。</noscript>
+            <dialog id="booking" aria-labelledby="booking-title">
+                <form method="post" action="{{ url_for('create_reservation') }}">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <input type="hidden" name="room">
+                    <input type="hidden" name="date">
+                    <input type="hidden" name="start_time">
+                    <h2 id="booking-title"></h2>
+                    <p id="booking-day"></p>
+                    <fieldset><legend>想預約多久？</legend><div id="lengths"></div></fieldset>
+                    <small>只列出目前查詢範圍內連續可用的時段，最長 4 小時。</small>
+                    <footer>
+                        <button type="button" id="back-to-slots">取消</button>
+                        <button type="submit" class="confirm-book">確認預約</button>
+                    </footer>
+                </form>
+            </dialog>
+            <script>
+            (() => {
+                const days = [...document.querySelectorAll('.days button')];
+                const panelFor = button => document.getElementById(button.getAttribute('aria-controls'));
+                function switchDay(selected) {
+                    days.forEach(button => {
+                        button.setAttribute('aria-pressed', String(button === selected));
+                        panelFor(button).hidden = button !== selected;
+                    });
+                    document.querySelector('.schedule-filter input[name=date]').value = selected.dataset.day;
+                }
+                days.forEach(button => button.onclick = () => switchDay(button));
+                const today = {{ schedule_now[:10]|tojson }};
+                switchDay(days.find(button => button.dataset.day >= today) || days[days.length - 1]);
+                const selectors = document.querySelectorAll('.weekly .choose');
+                selectors.forEach(button => {
+                    const normal = button.textContent;
+                    button.onclick = () => {
+                        const expand = panelFor(button).hidden;
+                        selectors.forEach(other => {
+                            if (other !== button && !panelFor(other).hidden) {
+                                panelFor(other).hidden = true;
+                                other.setAttribute('aria-expanded', 'false');
+                                other.textContent = other.dataset.normal;
+                            }
+                        });
+                        panelFor(button).hidden = !expand;
+                        button.setAttribute('aria-expanded', String(expand));
+                        button.textContent = expand ? '收起' : normal;
+                    };
+                    button.dataset.normal = normal;
+                });
+                const dialog = document.getElementById('booking');
+                const form = dialog.querySelector('form');
+                const lengths = document.getElementById('lengths');
+                const confirm = dialog.querySelector('.confirm-book');
+                const key = (room, date, time) => JSON.stringify([room, date, time]);
+                const openings = new Map();
+                document.querySelectorAll('.weekly .book').forEach(button => {
+                    const {room, date, start, end} = button.dataset;
+                    openings.set(key(room, date, start), end);
+                    button.addEventListener('click', () => {
+                        form.elements.namedItem('room').value = room;
+                        form.elements.namedItem('date').value = date;
+                        form.elements.namedItem('start_time').value = start;
+                        document.getElementById('booking-title').textContent = '預約 ' + room;
+                        document.getElementById('booking-day').textContent = date + '　' + start + ' 開始';
+                        lengths.replaceChildren();
+                        let next = start;
+                        for (let hours = 1; hours <= 4; hours++) {
+                            next = openings.get(key(room, date, next));
+                            if (!next) break;
+                            const label = document.createElement('label');
+                            const input = document.createElement('input');
+                            input.type = 'radio';
+                            input.name = 'end_time';
+                            input.value = next;
+                            input.required = true;
+                            input.checked = hours === 1;
+                            const range = document.createElement('strong');
+                            range.textContent = start + '–' + next;
+                            label.append(input, hours + ' 小時', range);
+                            lengths.append(label);
+                        }
+                        dialog.showModal();
+                    });
+                });
+                document.getElementById('back-to-slots').onclick = () => dialog.close();
+                form.onsubmit = () => { confirm.disabled = true; };
+                window.addEventListener('pageshow', () => { confirm.disabled = false; });
+            })();
+            </script>
             {% endif %}
         </section>
 

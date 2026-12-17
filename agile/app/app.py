@@ -9,7 +9,7 @@ import os
 import json
 
 from weekly_schedule import (
-    book_slot, cancel_reservation, init_schedule, local_now, local_today,
+    save_room, book_slot, cancel_reservation, init_schedule, local_now, local_today,
     reservations_for_student, reschedule_options, reschedule_reservation,
     reservations_for_admin, managed_rooms, set_room_opening_hours, set_room_status, slots_for_time_range, weekly_slots,
 )
@@ -64,17 +64,35 @@ def dashboard():
         key: request.args.get(key, "")
         for key in ("date", "start_time", "end_time")
     }
+    people = request.args.get("people", "").strip()
+    equipment = request.args.get("equipment", "").strip()
+    filters.update(people=people, equipment=equipment)
+    if people and (not people.isascii() or not people.isdecimal() or
+                   len(people) > 10 or not 1 <= int(people) <= 2147483647):
+        return render_template("student.html", slots=[], filters=filters,
+                               filter_error="請輸入正整數人數。"), 400
+    tags = equipment.replace("，", "、").replace(",", "、").split("、")
+    required = {tag.strip().casefold() for tag in tags if tag.strip()}
+
+    def display(slots, **options):
+        matches = [
+            slot for slot in slots
+            if (not people or (slot["capacity"] or 0) >= int(people))
+            and required.issubset((slot["equipment"] or "").casefold().split("、"))
+        ]
+        return render_template("student.html", slots=matches, filters=filters, **options)
+
     if not any(filters.values()):
         filters["date"] = local_today().isoformat()
         show_week = request.args.get("view") == "week"
         slots = weekly_slots(DB_PATH) if show_week else slots_for_time_range(DB_PATH, filters["date"])
-        return render_template("student.html", slots=slots, filters=filters, show_week=show_week)
+        return display(slots, show_week=show_week)
 
     try:
         slot_date = date.fromisoformat(filters["date"])
         if not filters["start_time"] and not filters["end_time"]:
             slots = slots_for_time_range(DB_PATH, slot_date.isoformat())
-            return render_template("student.html", slots=slots, filters=filters, filtered=True)
+            return display(slots, filtered=True)
         start = time.fromisoformat(filters["start_time"])
         end = time.fromisoformat(filters["end_time"])
         if (
@@ -93,7 +111,7 @@ def dashboard():
     slots = slots_for_time_range(
         DB_PATH, filters["date"], filters["start_time"], filters["end_time"]
     )
-    return render_template("student.html", slots=slots, filters=filters, filtered=True)
+    return display(slots, filtered=True)
 
 
 @app.context_processor
@@ -209,6 +227,19 @@ def admin_rooms():
         abort(403)
     init_schedule(DB_PATH)
     return render_template("admin.html", rooms=managed_rooms(DB_PATH))
+
+
+@app.post("/admin/rooms/profile")
+def update_room_profile():
+    if "username" not in session:
+        return redirect(url_for("home"))
+    if session.get("role") != "admin":
+        abort(403)
+    init_schedule(DB_PATH)
+    values = (request.form.get(k, "") for k in ("original", "name", "capacity", "equipment"))
+    error = save_room(DB_PATH, *values)
+    flash(error or "討論室資料已儲存。", "error" if error else "success")
+    return redirect(url_for("admin_rooms"))
 
 
 @app.post("/admin/rooms/status")

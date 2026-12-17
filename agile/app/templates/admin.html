@@ -25,6 +25,12 @@
         }
         .table-wrap { overflow-x: auto; }
         .error { color: #8b382a; }
+        summary { cursor: pointer; color: #185b42; font-weight: 600; }
+        .profile { margin: 12px 0 20px; }
+        .profile label { flex: 1 1 140px; min-width: 0; }
+        .profile input { width: 100%; min-width: 0; }
+        .profile button { color: white; background: #173f32; }
+        td { overflow-wrap: anywhere; }
     </style>
 </head>
 <body>
@@ -76,13 +82,27 @@
             {% for category, message in get_flashed_messages(with_categories=true) %}
             <p class="{{ category }}" role="status">{{ message }}</p>
             {% endfor %}
+            {% macro profile(r=none) %}
+            <form class="opening-form profile" method="post" action="{{ url_for('update_room_profile') }}">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <input type="hidden" name="original" value="{{ r.room if r else '' }}">
+                <label>討論室名稱<input name="name" required value="{{ r.room if r else '' }}"></label>
+                <label>容納人數<input name="capacity" type="number" min="1" max="2147483647" required value="{{ r.capacity if r and r.capacity else '' }}"></label>
+                <label>設備（逗號分隔）<input name="equipment" placeholder="白板、投影機" value="{{ r.equipment if r and r.equipment else '' }}"></label>
+                <button>{{ '儲存修改' if r else '新增討論室' }}</button>
+            </form>
+            {% endmacro %}
+            {{ profile() }}
             {% if rooms %}
             <table>
                 <thead><tr><th scope="col">討論室</th><th scope="col">狀態</th><th scope="col">操作</th></tr></thead>
                 <tbody>
                     {% for room in rooms %}
                     <tr>
-                        <td>{{ room.room }}</td>
+                        <td><strong>{{ room.room }}</strong><br>
+                            {{ (room.capacity|string ~ ' 人') if room.capacity else '容量未設定' }} · {{ room.equipment or '未列設備' }}
+                            <details><summary>編輯資料</summary>{{ profile(room) }}</details>
+                        </td>
                         <td>{{ '啟用中' if room.active else '已停用' }}</td>
                         <td>
                             <form method="post" action="{{ url_for('update_room_status') }}">
