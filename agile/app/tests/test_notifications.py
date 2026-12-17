@@ -105,3 +105,28 @@ class MailTest(unittest.TestCase):
             key = db.execute("SELECT id FROM notifications").fetchone()[0]
         retry(self.path, key, "staff")
         self.assertEqual(self.records(), [("預約成立", "amy", "成功")])
+
+    def test_read_only_own_delivered_messages(self):
+        self.reserve()
+        self.login("student", "amy")
+        page = self.client.get("/notifications").text
+        token = re.search(r'name="csrf_token" value="([^"]+)"', page)[1]
+        key = re.search(r'data-unread="([a-f0-9]+)"', page)[1]
+        def count():
+            return self.client.get("/notifications/unread").json["count"]
+        def read():
+            return self.client.post("/notifications/read", json=[key],
+                                    headers={"X-CSRFToken": token})
+        self.assertEqual(count(), 1)
+        self.assertEqual(self.client.post("/notifications/read", json=[key]).status_code, 400)
+        self.login("student", "bob")
+        self.assertEqual(count(), 0)
+        read()
+        self.login("student", "amy")
+        self.assertEqual(count(), 1)
+        self.assertEqual(read().status_code, 200)
+        read()
+        self.assertEqual(count(), 0)
+        self.assertNotIn('data-unread="', self.client.get("/notifications").text)
+        self.login("admin", "staff")
+        self.assertEqual(read().status_code, 403)

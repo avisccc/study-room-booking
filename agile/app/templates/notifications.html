@@ -54,14 +54,14 @@
 {% for item in items if admin or item.status == '成功' %}
 {% if not admin %}
 {% set tone, path = icons.get(item.kind, ('blue','M2 5h20v14H2zM2 5l10 8L22 5')) %}
-<article class="notice {{ tone }}">
+<article class="notice {{ tone }}"{% if not item.seen %} data-unread="{{ item.id }}"{% endif %}>
     <div class="icon" aria-hidden="true">
         <svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor"
              stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="{{ path }}"/></svg>
     </div>
     <div class="copy">
         <div class="event">
-            <b>{{ item.kind }}</b>
+            <b>{{ item.kind }}</b>{% if not item.seen %}<small class="fresh">新通知</small>{% endif %}
             <time datetime="{{ item.created }}">{{ item.created[:19].replace('T',' ') }}</time>
         </div>
         <p>{{ item.body }}</p>

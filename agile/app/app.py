@@ -1,4 +1,4 @@
-from notifications import inbox, retry
+from notifications import inbox, retry, unread_count
 from penalties import account
 from attendance import finish, refresh_visible
 
@@ -364,6 +364,24 @@ def admin_reservations():
     return render_template(
         "admin.html", mode=mode, bookings=bookings, filters=filters, room_choices=room_choices, query_error=error,
     ), 400 if error else 200
+
+
+@app.template_global()
+def student_unread():
+    return unread_count(DB_PATH, session["username"])
+
+
+@app.get("/notifications/unread")
+@app.post("/notifications/read")
+def student_badge():
+    if not session.get("username") or session.get("role") != "student":
+        abort(403)
+    ids = request.get_json() if request.method == "POST" else []
+    if not isinstance(ids, list) or len(ids) > 100 or any(
+        not isinstance(key, str) or len(key) != 32 or not key.isalnum() for key in ids
+    ):
+        abort(400)
+    return {"count": unread_count(DB_PATH, session["username"], ids)}, 200, {"Cache-Control": "no-store"}
 
 
 @app.get("/notifications")

@@ -235,7 +235,11 @@
         <section class="panel records">
             <h2>我的預約</h2>
             {% for category, message in get_flashed_messages(with_categories=true) %}
-            <p class="{{ 'filter-error' if category == 'error' else '' }}" role="status">{{ message }}</p>
+            {% if category == "success" %}
+            <div class="booking-toast" role="status"><span aria-hidden="true">✓</span>{{ message }}<button type="button" aria-label="關閉提示">×</button></div>
+            {% else %}
+            <p class="filter-error" role="alert">{{ message }}</p>
+            {% endif %}
             {% endfor %}
             {% if editing %}
             {% if choices %}
@@ -327,7 +331,11 @@
         <section class="panel results">
             <h3>{{ '時段查詢結果' if filtered else '本週討論室時段' }}</h3>
             {% for category, message in get_flashed_messages(with_categories=true) %}
-            <p class="{{ 'filter-error' if category == 'error' else '' }}" role="status">{{ message }}</p>
+            {% if category == "success" %}
+            <div class="booking-toast" role="status"><span aria-hidden="true">✓</span>{{ message }}<button type="button" aria-label="關閉提示">×</button></div>
+            {% else %}
+            <p class="filter-error" role="alert">{{ message }}</p>
+            {% endif %}
             {% endfor %}
             {% if filter_error %}
             <p class="filter-error" role="alert">{{ filter_error }}</p>
