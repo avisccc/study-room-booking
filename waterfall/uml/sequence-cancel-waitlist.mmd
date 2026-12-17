@@ -1,0 +1,39 @@
+sequenceDiagram
+    autonumber
+    actor 預約者
+    participant 前端 as 學生前端
+    participant 服務端 as 預約核心服務
+    participant DB as 資料庫(Prisma)
+    participant Mail as MockMail
+
+    預約者->>前端: 點擊「取消預約」
+    前端->>服務端: cancelBooking(bookingId)
+
+    alt 非本人 或 已預約距開始 < 3hr
+        服務端-->>前端: 拒絕取消 [FR-11, 18]
+    else 待確認於開始前取消
+        服務端->>DB: 更新為已取消，結束邀請 [FR-11]
+        服務端->>Mail: 寄送取消通知 [FR-11, 41]
+        服務端-->>前端: 取消成功
+    else 已預約且距開始 >= 3hr
+        服務端->>DB: 更新 Booking 為已取消 (釋出額度) [FR-11, 19]
+        服務端->>Mail: 寄送取消通知 [FR-41]
+        
+        Note over 服務端,DB: 依 FR-30, 31：同房候補依序逐筆檢核
+        服務端->>DB: 查詢該房「候補中」清單 [FR-28]
+        loop 逐筆檢查候補
+            alt 候補已過開始時間
+                服務端->>DB: 更新候補為已失效 [FR-31]
+                服務端->>Mail: 通知候補失效 [FR-41]
+            else 候補未過期
+                服務端->>DB: 檢核全段時段與預約資格 [FR-30]
+                alt 符合資格且全段空閒
+                    服務端->>DB: 候補轉已遞補，建立新 Booking [FR-30]
+                    服務端->>Mail: 寄送遞補成功通知 [FR-30, 41]
+                else 仍衝突或資格不符
+                    服務端->>DB: 維持候補中，記錄跳過原因 [FR-31]
+                end
+            end
+        end
+        服務端-->>前端: 取消與遞補完成
+    end

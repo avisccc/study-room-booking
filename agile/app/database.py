@@ -2,8 +2,10 @@ from werkzeug.security import generate_password_hash
 import sqlite3
 import os
 
+from config import get_db_path
+
 def init_db():
-    conn = sqlite3.connect("agile/app/booking.db")
+    conn = sqlite3.connect(get_db_path())
     cursor = conn.cursor()
 
     cursor.execute("""

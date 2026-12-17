@@ -1,8 +1,9 @@
 import sqlite3
 from contextlib import closing
 from datetime import datetime, timedelta
-from pathlib import Path
 from zoneinfo import ZoneInfo
+
+from config import get_db_path
 
 
 def local_now():
@@ -271,4 +272,4 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--demo", action="store_true")
     args = parser.parse_args()
-    init_schedule(Path(__file__).with_name("booking.db"), demo=args.demo)
+    init_schedule(get_db_path(), demo=args.demo)
