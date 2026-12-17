@@ -81,9 +81,10 @@ def set_weekly(path, room, days, start, end, remove=False):
                            (room, weekday, start, end, today))
 
 
-def weekly_slots(db_path, *, exclude_id=None):
-    monday = week_start()
-    sql, params = effective_slots([monday + timedelta(days=i) for i in range(7)])
+def weekly_slots(db_path, *, exclude_id=None, anchor=None):
+    monday = week_start() if anchor is None else anchor - timedelta(days=anchor.weekday())
+    sql, params = effective_slots([monday + timedelta(days=i)
+                                   for i in range(min(7, (date.max - monday).days + 1))])
     with closing(connect(db_path, named=True)) as connection:
         return connection.execute(
             sql + """
@@ -108,10 +109,10 @@ def weekly_slots(db_path, *, exclude_id=None):
         ).fetchall()
 
 
-def reschedule_options(db_path, reservation_id, earliest):
-    """List contiguous whole-hour options in this week's opening hours."""
+def reschedule_options(db_path, reservation_id, earliest, anchor=None):
+    """List contiguous whole-hour options in the selected week's opening hours."""
     hours = {}
-    for slot in weekly_slots(db_path, exclude_id=reservation_id):
+    for slot in weekly_slots(db_path, exclude_id=reservation_id, anchor=anchor):
         if slot["reserved"]:
             continue
         day = slot["slot_date"]

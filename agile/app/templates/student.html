@@ -252,10 +252,17 @@
             {% endif %}
             {% endfor %}
             {% if editing %}
+            <form class="schedule-filter" action="{{ url_for('my_reservations') }}" method="get">
+                <input type="hidden" name="edit" value="{{ editing.id }}">
+                <label>改期日期（可跨週）
+                    <input type="date" name="new_date" min="{{ today }}" value="{{ selected_day }}" required>
+                </label>
+                <button type="submit">查詢時段</button>
+            </form>
             {% if choices %}
             {% include "_reschedule.html" %}
             {% else %}
-            <p>本週沒有可選的新時段。</p>
+            <p>所選週沒有可改訂的時段，請改選其他日期。原預約仍保留。</p>
             <p><a href="{{ url_for('my_reservations') }}">回到預約清單</a></p>
             {% endif %}
             {% endif %}

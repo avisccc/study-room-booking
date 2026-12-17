@@ -173,9 +173,18 @@ def my_reservations():
     edit_id = request.args.get("edit", type=int)
     editing = editable.get(edit_id)
     choices = []
+    selected_day = None
     if editing:
+        raw_day = request.args.get("new_date", editing["slot_date"])
+        try:
+            selected_day = date.fromisoformat(raw_day)
+            if selected_day < now.date() or selected_day.isoformat() != raw_day:
+                raise ValueError
+        except ValueError:
+            flash("請選擇今天或之後的有效日期。", "error")
+            selected_day = date.fromisoformat(editing["slot_date"])
         fields = ("room", "slot_date", "start_time", "end_time")
-        choices = [slot for slot in reschedule_options(DB_PATH, edit_id, now + timedelta(hours=3))
+        choices = [slot for slot in reschedule_options(DB_PATH, edit_id, cutoff, selected_day)
                    if any(slot[key] != editing[key] for key in fields)]
     elif edit_id is not None:
         flash("這筆預約目前無法修改，請確認狀態與時間。", "error")
@@ -186,7 +195,7 @@ def my_reservations():
     history = [r for r in reservations if r["cancelled_at"] or r["outcome"]]
     groups = {"all": reservations, "current": current, "history": history}
     return render_template("student.html", my_bookings=groups[view], editing=editing,
-                           booking_view=view, groups=groups,
+                           booking_view=view, groups=groups, selected_day=selected_day, today=now.date(),
                            choices=choices, editable=editable)
 
 
