@@ -39,6 +39,10 @@
         {% if bookings is defined %}
         <section>
             <h2>查看預約狀況</h2>
+            {% for category, message in get_flashed_messages(with_categories=true) %}
+            <p class="{{ category }}" role="status">{{ message }}</p>
+            {% endfor %}
+            <p>開始至開始後 10 分鐘內，請核對預約者本人身分後辦理報到。</p>
             <form class="opening-form" action="{{ url_for('admin_reservations') }}" method="get">
                 <label>日期 <input type="date" name="date" value="{{ filters.date }}" required></label>
                 <label>討論室
@@ -65,7 +69,17 @@
                             <td>{{ booking.room }}</td>
                             <td>{{ booking.start_time }}–{{ booking.end_time }}</td>
                             <td>{{ booking.username }}</td>
-                            <td>{{ '已取消' if booking.cancelled_at else '已預約' }}</td>
+                            <td>
+                            {% if booking.cancelled_at %}已取消
+                            {% elif booking.checked_at %}已報到 · {{ booking.checked_at[11:19] }}
+                            {% elif booking.in_window %}
+                            <form method="post" action="{{ url_for('admin_check_in', reservation_id=booking.id, **filters) }}">
+                                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                <label><input style="width:auto" type="checkbox" name="owner" value="{{ booking.username }}" required> 本人已到場</label>
+                                <button type="submit">確認報到</button>
+                            </form>
+                            {% else %}已預約{% endif %}
+                            </td>
                         </tr>
                         {% endfor %}
                     </tbody>
