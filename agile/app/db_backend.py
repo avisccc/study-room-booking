@@ -60,9 +60,22 @@ class BookingConnection:
         else:
             raise ValueError("Use sslmode=verify-full for remote PostgreSQL")
         startup = {k: args.pop(k) for k in ("options",) if k in args}
+        binding = args.pop("channel_binding", None)
         if args:
             raise ValueError("Unsupported PostgreSQL URL options: " + ", ".join(args))
         self.named = named
+        if binding is not None:
+            if binding not in ("require", "prefer", "disable"):
+                raise ValueError("Invalid channel_binding mode")
+            import certifi
+            import psycopg
+            self.db = psycopg.connect(
+                user=unquote(parts.username), password=unquote(parts.password or ""),
+                dbname=unquote(parts.path[1:]), host=host, port=parts.port or 5432,
+                sslmode="verify-full" if tls else "disable", sslrootcert=certifi.where(),
+                channel_binding=binding, connect_timeout=15, prepare_threshold=None, **startup,
+            )
+            return
         self.db = dbapi.connect(
             user=unquote(parts.username), password=unquote(parts.password or ""),
             database=unquote(parts.path[1:]), host=host, port=parts.port or 5432,
