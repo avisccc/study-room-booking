@@ -94,3 +94,17 @@ class PenaltiesTest(unittest.TestCase):
         with client.session_transaction() as session:
             session["username"] = "amy"
         self.assertIn("停權至", client.get("/points").text)
+
+    def test_ended_absence_before_booking_without_opening_history(self):
+        self.state(0, 2)
+        with closing(connect(self.path)) as db, db:
+            db.executemany("""INSERT INTO reservations (username,room,slot_date,start_time,end_time)
+                VALUES (?,?,'2099-01-01','08:00','09:00')""", [('amy','A'), ('bob','B')])
+        with patch("weekly_schedule.local_now", return_value=datetime(2099, 1, 2, 8)):
+            for _ in range(2):
+                error = book_slot(self.path, "amy", "A", "2099-01-02", "10:00", "11:00")
+                self.assertIn("停權", error or "")
+        self.assertEqual(self.state(1)["score"], 3)
+        with closing(connect(self.path)) as db:
+            self.assertEqual([r[0] for r in db.execute("SELECT username FROM no_show_points").fetchall()], ["amy"])
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM reservations").fetchone()[0], 2)
