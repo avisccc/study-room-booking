@@ -144,7 +144,7 @@
             <article>
                 <strong>{{ change.action }} · {{ change.room }}</strong>
                 <p><time datetime="{{ change.occurred_at }}">{{ change.occurred_at[:19]|replace('T', ' ') }}</time> · {{ change.actor }}</p>
-                {% for line in change.detail.splitlines() %}<p>{{ line }}</p>{% endfor %}
+                {% for line in change.detail.splitlines() %}<p>{{ line[:-3] ~ '已移除固定時段' if change.action == '移除每週時段' and line.endswith(' → 未設定') else line }}</p>{% endfor %}
             </article>
             {% else %}
             <p>這一頁沒有操作紀錄。</p>

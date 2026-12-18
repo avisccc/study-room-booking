@@ -93,7 +93,7 @@ def set_weekly(path, room, days, start, end, remove=False, *, actor="系統"):
                 (room, weekday),
             ).fetchone()
             before = "–".join(previous) if previous else "未設定"
-            after = "未設定" if remove else f"{start}–{end}"
+            after = "已移除固定時段" if remove else f"{start}–{end}"
             changes.append(f"週{'一二三四五六日'[weekday]}　{before} → {after}")
             db.execute("DELETE FROM weekly_hours WHERE room=? AND weekday=?", (room, weekday))
             if not remove:
