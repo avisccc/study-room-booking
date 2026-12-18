@@ -8,7 +8,7 @@
 | 版本 | 日期 | 內容 | 狀態 |
 |---|---|---|---|
 | v1.0 | 2026-12-07 | HW5 正式 SDS，採 Next.js、Prisma 與無密碼身分選擇。 | 歷史基準，見 `HW5_SDS.docx`／`.pdf` |
-| v1.1 | 2026-12-18 | 對齊 Python、Flask、PostgreSQL（Neon）、Vercel及帳號密碼登入；修正已知 UML 與需求追溯差異。 | AI 草稿，待 A 人工複審 |
+| v1.1 | 2026-12-18 | 對齊 Python、Flask、PostgreSQL（Neon）、Vercel及帳號密碼登入；修正已知 UML 與需求追溯差異。 | AI 草稿，經 A 人工複審 |
 
 ## 1 簡介
 
