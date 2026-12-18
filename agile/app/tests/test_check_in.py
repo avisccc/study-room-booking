@@ -121,3 +121,24 @@ class CheckInTest(unittest.TestCase):
             self.assertEqual([r[0] for r in db.execute("SELECT booking_id FROM reservation_outcomes").fetchall()], [1])
         from weekly_schedule import slots_for_time_range
         self.assertFalse(slots_for_time_range(self.db, "2099-01-01")[0]["reserved"])
+
+    def test_history_filters_and_links_original_penalty(self):
+        self.clock.return_value = datetime(2099, 1, 1, 9, 11)
+        self.login("student", "student1")
+        with closing(connect(self.db)) as db, db:
+            db.executemany("""INSERT INTO reservations
+                (id,room,slot_date,start_time,end_time,username,cancelled_at)
+                VALUES (?,?,'2099-01-02','09:00','10:00',?,?)""",
+                [(2,'明天','student1',None),(3,'已退訂','student1','2098-12-31'),
+                 (4,'別人的','other','2098-12-31')])
+        url = "/reservations/mine?view="
+        current = self.client.get(url + "current").text
+        self.assertIn("明天", current)
+        self.assertNotIn("已退訂", current)
+        self.assertNotIn("當次記點 +1", current)
+        for _ in range(2):
+            history = self.client.get(url + "history").text
+            self.assertIn("已退訂", history)
+            self.assertNotIn("明天", history)
+            self.assertNotIn("別人的", history)
+            self.assertEqual(history.count("當次記點 +1"), 1)

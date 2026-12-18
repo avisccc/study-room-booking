@@ -3,8 +3,9 @@ from penalties import refresh
 from attendance import init_attendance, settle
 from db_backend import connect, target, is_pg, lock_write
 from contextlib import closing
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
+from uuid import uuid4
 
 
 def local_now():
@@ -20,12 +21,95 @@ def week_start():
     return today - timedelta(days=today.weekday())
 
 
-def weekly_slots(db_path, *, exclude_id=None):
-    monday = week_start()
-    next_monday = monday + timedelta(days=7)
+# Generate recurring slots only for the dates being read. Explicit days
+# (including those created before this feature) always replace the whole day.
+_HOURS = ", ".join(f"('{h:02}:00','{h+1:02}:00')" for h in range(23))
+
+
+def effective_slots(days):
+    values = ", ".join("(CAST(? AS TEXT), CAST(? AS INTEGER))" for day in days)
+    params = tuple(value for day in days for value in (day.isoformat(), day.weekday()))
+    return f"""
+        WITH dates(day, dow) AS (VALUES {values}),
+        hours(first_hour, last_hour) AS (VALUES {_HOURS}),
+        openings AS (
+            SELECT s.* FROM schedule_slots s JOIN dates d ON d.day=s.slot_date
+            UNION ALL
+            SELECT w.room, d.day, h.first_hour, h.last_hour, 0
+            FROM weekly_hours w JOIN dates d ON d.dow=w.weekday AND d.day>=w.since_day
+            JOIN hours h ON h.first_hour>=w.start_time AND h.last_hour<=w.end_time
+            WHERE NOT EXISTS (SELECT 1 FROM schedule_slots s
+                              WHERE s.room=w.room AND s.slot_date=d.day)
+        )
+    """, params
+
+
+def weekly_rules(path):
+    with closing(connect(path, named=True)) as db:
+        return db.execute("SELECT * FROM weekly_hours ORDER BY room, weekday").fetchall()
+
+
+def record_room_change(db, actor, action, room, detail):
+    db.execute("INSERT INTO room_changes VALUES (?, ?, ?, ?, ?, ?)",
+               (uuid4().hex, local_now().isoformat(), actor, action, room, detail))
+
+
+def recent_room_changes(path, page=1):
+    with closing(connect(path, named=True)) as db:
+        return db.execute("SELECT * FROM room_changes ORDER BY occurred_at DESC, id DESC LIMIT 11 OFFSET ?",
+                          ((page - 1) * 10,)).fetchall()
+
+
+def set_weekly(path, room, days, start, end, remove=False, *, actor="系統"):
+    if not days or any(day not in tuple("0123456") for day in days):
+        return "請選擇星期。"
+    valid = {f"{h:02}:00" for h in range(24)}
+    if not remove and (start not in valid or end not in valid or start >= end):
+        return "每週時段須為整點，結束時間須晚於開始時間。"
+    weekdays = sorted({int(day) for day in days})
+    with closing(connect(path)) as db, db:
+        lock_write(db)
+        if not db.execute("SELECT room FROM room_status WHERE room=? UNION SELECT room FROM schedule_slots WHERE room=?",
+                          (room, room)).fetchone():
+            return "找不到這間討論室。"
+        now = local_now()
+        today = now.date().isoformat()
+        pending = db.execute("""
+            SELECT slot_date, start_time, end_time FROM reservations r
+            WHERE room=? AND cancelled_at IS NULL AND slot_date>=?
+              AND (slot_date>? OR end_time>?)
+              AND NOT EXISTS (SELECT 1 FROM reservation_outcomes WHERE booking_id=r.id)
+              AND NOT EXISTS (SELECT 1 FROM schedule_slots s
+                              WHERE s.room=r.room AND s.slot_date=r.slot_date)
+        """, (room, today, today, now.strftime("%H:%M")))
+        for day, first, last in pending:
+            if date.fromisoformat(day).weekday() in weekdays and (remove or first < start or last > end):
+                return f"{day} 已有預約 {first}–{last}，本次設定未變更。"
+        db.execute("INSERT INTO room_status VALUES (?, 1) ON CONFLICT DO NOTHING", (room,))
+        changes = []
+        for weekday in weekdays:
+            previous = db.execute(
+                "SELECT start_time, end_time FROM weekly_hours WHERE room=? AND weekday=?",
+                (room, weekday),
+            ).fetchone()
+            before = "–".join(previous) if previous else "未設定"
+            after = "已移除固定時段" if remove else f"{start}–{end}"
+            changes.append(f"週{'一二三四五六日'[weekday]}　{before} → {after}")
+            db.execute("DELETE FROM weekly_hours WHERE room=? AND weekday=?", (room, weekday))
+            if not remove:
+                db.execute("INSERT INTO weekly_hours VALUES (?,?,?,?,?)",
+                           (room, weekday, start, end, today))
+        detail = "\n".join(changes)
+        record_room_change(db, actor, "移除每週時段" if remove else "設定每週時段", room, detail)
+
+
+def weekly_slots(db_path, *, exclude_id=None, anchor=None):
+    monday = week_start() if anchor is None else anchor - timedelta(days=anchor.weekday())
+    sql, params = effective_slots([monday + timedelta(days=i)
+                                   for i in range(min(7, (date.max - monday).days + 1))])
     with closing(connect(db_path, named=True)) as connection:
         return connection.execute(
-            """
+            sql + """
             SELECT room, slot_date, start_time, end_time, capacity, equipment,
                    (reserved = 1 OR EXISTS (
                        SELECT 1 FROM reservations
@@ -36,21 +120,21 @@ def weekly_slots(db_path, *, exclude_id=None):
                          AND reservations.start_time < schedule_slots.end_time
                          AND schedule_slots.start_time < reservations.end_time
                    )) AS reserved
-            FROM schedule_slots LEFT JOIN room_profiles USING (room)
+            FROM openings AS schedule_slots LEFT JOIN room_profiles USING (room)
             WHERE NOT EXISTS (
                 SELECT 1 FROM room_status
                 WHERE room_status.room = schedule_slots.room AND active = 0
-            ) AND slot_date >= ? AND slot_date < ?
+            )
             ORDER BY slot_date, room, start_time
             """,
-            (exclude_id, exclude_id, monday.isoformat(), next_monday.isoformat()),
+            params + (exclude_id, exclude_id),
         ).fetchall()
 
 
-def reschedule_options(db_path, reservation_id, earliest):
-    """List contiguous whole-hour options in this week's opening hours."""
+def reschedule_options(db_path, reservation_id, earliest, anchor=None):
+    """List contiguous whole-hour options in the selected week's opening hours."""
     hours = {}
-    for slot in weekly_slots(db_path, exclude_id=reservation_id):
+    for slot in weekly_slots(db_path, exclude_id=reservation_id, anchor=anchor):
         if slot["reserved"]:
             continue
         day = slot["slot_date"]
@@ -81,9 +165,10 @@ def reschedule_options(db_path, reservation_id, earliest):
 
 
 def slots_for_time_range(db_path, slot_date, start_time="00:00", end_time="24:00"):
+    sql, params = effective_slots([date.fromisoformat(slot_date)])
     with closing(connect(db_path, named=True)) as connection:
         return connection.execute(
-            """
+            sql + """
             SELECT room, slot_date, start_time, end_time, capacity, equipment,
                    (reserved = 1 OR EXISTS (
                        SELECT 1 FROM reservations
@@ -93,14 +178,14 @@ def slots_for_time_range(db_path, slot_date, start_time="00:00", end_time="24:00
                          AND reservations.start_time < schedule_slots.end_time
                          AND schedule_slots.start_time < reservations.end_time
                    )) AS reserved
-            FROM schedule_slots LEFT JOIN room_profiles USING (room)
+            FROM openings AS schedule_slots LEFT JOIN room_profiles USING (room)
             WHERE NOT EXISTS (
                 SELECT 1 FROM room_status
                 WHERE room_status.room = schedule_slots.room AND active = 0
             ) AND slot_date = ? AND start_time >= ? AND end_time <= ?
             ORDER BY room, start_time
             """,
-            (slot_date, start_time, end_time),
+            params + (slot_date, start_time, end_time),
         ).fetchall()
 
 
@@ -165,6 +250,13 @@ def init_schedule(db_path, *, demo=False):
                 equipment TEXT NOT NULL
             )
         """)
+        connection.execute("""CREATE TABLE IF NOT EXISTS weekly_hours (
+            room TEXT NOT NULL, weekday INTEGER NOT NULL CHECK(weekday BETWEEN 0 AND 6),
+            start_time TEXT NOT NULL, end_time TEXT NOT NULL, since_day TEXT NOT NULL,
+            PRIMARY KEY(room, weekday))""")
+        connection.execute("""CREATE TABLE IF NOT EXISTS room_changes (
+            id TEXT PRIMARY KEY, occurred_at TEXT NOT NULL, actor TEXT NOT NULL,
+            action TEXT NOT NULL, room TEXT NOT NULL, detail TEXT NOT NULL)""")
         if demo:
             monday = week_start()
             demo_slots = [
@@ -193,7 +285,8 @@ def reservations_for_student(db_path, username):
         settle(connection, local_now(), "username=?", (username,))
         return connection.execute(
             """
-            SELECT id, room, slot_date, start_time, end_time, cancelled_at, checked_at, outcome, recorded_at, reason
+            SELECT id, room, slot_date, start_time, end_time, cancelled_at, checked_at, outcome, recorded_at, reason,
+                   (SELECT points FROM no_show_points WHERE booking_id=reservations.id) AS penalty
             FROM reservations LEFT JOIN check_ins ON reservation_id = id
             LEFT JOIN reservation_outcomes ON booking_id = id
             WHERE username = ?
@@ -227,13 +320,14 @@ def reservation_error(connection, username, target, now, exclude_id=None):
     if inactive:
         return "這間討論室已停用。"
 
+    sql, params = effective_slots([start.date()])
     openings = connection.execute(
-        """
-        SELECT start_time, end_time FROM schedule_slots
+        sql + """
+        SELECT start_time, end_time FROM openings
         WHERE room = ? AND slot_date = ? AND start_time < ? AND end_time > ?
         ORDER BY start_time
         """,
-        (room, slot_date, end_time, start_time),
+        params + (room, slot_date, end_time, start_time),
     )
     covered_until = start_time
     for opening_start, opening_end in openings:
@@ -377,7 +471,7 @@ def managed_rooms(db_path):
         ).fetchall()
 
 
-def set_room_status(db_path, room, active):
+def set_room_status(db_path, room, active, *, actor="系統"):
     with closing(connect(db_path)) as connection, connection:
         lock_write(connection)
         exists = connection.execute(
@@ -386,6 +480,9 @@ def set_room_status(db_path, room, active):
         ).fetchone()
         if not exists:
             return "找不到這間討論室。"
+        previous = connection.execute("SELECT active FROM room_status WHERE room=?", (room,)).fetchone()
+        before = "已停用" if previous and not previous[0] else "啟用中"
+        after = "啟用中" if active else "已停用"
         if not active:
             now = local_now()
             occupied = connection.execute(
@@ -405,10 +502,11 @@ def set_room_status(db_path, room, active):
             """,
             (room, int(active)),
         )
+        record_room_change(connection, actor, "啟用討論室" if active else "停用討論室", room, f"{before} → {after}")
     return None
 
 
-def set_room_opening_hours(db_path, room, slot_date, start_time, end_time):
+def set_room_opening_hours(db_path, room, slot_date, start_time, end_time, *, actor="系統"):
     try:
         start = datetime.fromisoformat(f"{slot_date}T{start_time}")
         end = datetime.fromisoformat(f"{slot_date}T{end_time}")
@@ -445,6 +543,18 @@ def set_room_opening_hours(db_path, room, slot_date, start_time, end_time):
         if excluded:
             return "新的開放時間未涵蓋既有有效預約，無法儲存。"
 
+        sql, params = effective_slots([start.date()])
+        previous = connection.execute(
+            sql + "SELECT start_time, end_time FROM openings WHERE room=? ORDER BY start_time",
+            params + (room,),
+        ).fetchall()
+        ranges = []
+        for first, last in previous:
+            if ranges and first <= ranges[-1][1]:
+                ranges[-1][1] = max(last, ranges[-1][1])
+            else:
+                ranges.append([first, last])
+        before = "、".join("–".join(span) for span in ranges) or "未開放"
         demo_bookings = connection.execute(
             "SELECT start_time, end_time FROM schedule_slots WHERE room = ? AND slot_date = ? AND reserved = 1",
             (room, slot_date),
@@ -459,6 +569,7 @@ def set_room_opening_hours(db_path, room, slot_date, start_time, end_time):
             slots.append((room, slot_date, first, last, int(reserved)))
             start = next_start
         connection.executemany("INSERT INTO schedule_slots VALUES (?, ?, ?, ?, ?)", slots)
+        record_room_change(connection, actor, "設定單日時段", room, f"{slot_date}　{before} → {start_time}–{end_time}")
     return None
 
 
@@ -505,7 +616,8 @@ def reservations_for_admin(db_path, day, room, start_time, end_time, mode="all")
             settle(connection, now, scope, (day, room, room, start_time, end_time, start_time))
         rows = connection.execute(
             """
-            SELECT id, room, start_time, end_time, username, cancelled_at, checked_at, outcome, recorded_at, reason
+            SELECT id, room, start_time, end_time, username, cancelled_at, checked_at, outcome, recorded_at, reason,
+                   (SELECT points FROM no_show_points WHERE booking_id=reservations.id) AS penalty
             FROM reservations LEFT JOIN check_ins ON reservation_id = id
             LEFT JOIN reservation_outcomes ON booking_id = id
             WHERE slot_date = ? AND (? = '' OR room = ?)
@@ -547,7 +659,7 @@ def save_room(db_path, original, name, capacity, equipment):
         if name != original and name in rooms:
             return "討論室名稱已存在。"
         if original and original != name:
-            for table in ("room_status", "schedule_slots", "reservations", "room_profiles"):
+            for table in ("room_status", "schedule_slots", "reservations", "room_profiles", "weekly_hours"):
                 db.execute(f"UPDATE {table} SET room = ? WHERE room = ?", (name, original))
         db.execute("INSERT INTO room_status VALUES (?, 1) ON CONFLICT DO NOTHING", (name,))
         db.execute("""

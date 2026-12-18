@@ -85,3 +85,25 @@ main{margin:26px auto 52px}
 @media(max-width:420px){.top .inbox-link{gap:2px}.top nav a{font-size:13px}.booking-toast{top:auto;bottom:22px}}
 @media(max-width:360px){.top nav{flex-wrap:wrap}.top nav a{font-size:12px}}
 </style>
+
+<style>
+/* Constrain native WebKit pickers to the width of their grid cell. */
+@media (max-width: 700px) {
+    input[type="date"], input[type="time"] {
+        -webkit-appearance: none;
+        appearance: none;
+        box-sizing: border-box;
+        display: block;
+        width: 100%;
+        min-width: 0;
+        max-width: 100%;
+        min-height: 44px;
+        font-size: 16px;
+    }
+    input[type="date"]::-webkit-date-and-time-value,
+    input[type="time"]::-webkit-date-and-time-value {
+        min-width: 0;
+        text-align: left;
+    }
+}
+</style>

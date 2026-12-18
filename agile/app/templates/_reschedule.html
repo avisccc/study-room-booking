@@ -24,7 +24,7 @@
 }
 </style>
 <form id="change" method="post" action="{{ url_for('reschedule_my_reservation') }}"
-      data-day="{{ editing.slot_date }}" data-room="{{ editing.room }}"
+      data-day="{{ selected_day }}" data-room="{{ editing.room }}"
       data-hours="{{ (editing.end_time[:2]|int) - (editing.start_time[:2]|int) }}">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <input type="hidden" name="reservation_id" value="{{ editing.id }}">
@@ -33,7 +33,7 @@
         <div><small>原預約</small><strong>{{ editing.room }} · {{ editing.slot_date }}　{{ editing.start_time }}–{{ editing.end_time }}</strong></div>
         <div><small>新預約</small><strong id="new-slot" aria-live="polite">請選擇新時段</strong></div>
     </div>
-    <label id="fallback">本週可選的新時段
+    <label id="fallback">所選週可選的新時段
         <select name="target" required>
             <option value="" disabled selected>請選擇新時段</option>
             {% for slot in choices %}
@@ -42,7 +42,7 @@
         </select>
     </label>
     <div id="picker" hidden>
-        <fieldset><legend>日期</legend><div id="dates" class="list"></div></fieldset>
+        <fieldset><legend>該週可改訂日期</legend><div id="dates" class="list"></div></fieldset>
         <fieldset><legend>討論室</legend><div id="rooms" class="list"></div></fieldset>
         <fieldset><legend>使用時長</legend><div id="durations" class="list"></div></fieldset>
         <fieldset><legend>可選時段</legend><div id="ranges" class="timeset"></div></fieldset>
@@ -56,6 +56,7 @@
 <script>
 (() => {
     const form = document.getElementById('change');
+    const dateInput = document.querySelector('input[name="new_date"]');
     const target = form.elements.namedItem('target');
     const save = document.getElementById('save-change');
     const summary = document.getElementById('new-slot');
@@ -87,12 +88,12 @@
         for (const d of days) {
             const date = new Date(d + 'T12:00:00');
             const label = d.slice(5).replace('-', '/') + ' 週' + '日一二三四五六'[date.getDay()];
-            button('dates', label, day === d, true, () => { day = d; render(); });
+            button('dates', label, day === d, true, () => { day = d; dateInput.value = d; render(); });
         }
         const daily = slots.filter(s => s.day === day);
         const rooms = [...new Set(daily.map(s => s.room))];
         if (!rooms.includes(room)) room = null;
-        if (!day) group('rooms').textContent = '請先選擇日期';
+        if (!day) group('rooms').textContent = form.dataset.day + ' 沒有可改訂的時段，請選擇其他日期。';
         for (const r of rooms) button('rooms', r, r === room, true, () => { room = r; render(); });
         const available = daily.filter(s => s.room === room);
         for (let n = 1; n <= 4; n++) {
@@ -111,9 +112,19 @@
         }
         if (parent) parent.querySelector('[aria-pressed=true]')?.focus({preventScroll:true});
     }
+    dateInput.addEventListener('input', () => {
+        target.selectedIndex = 0;
+        save.disabled = true;
+        group('picker').hidden = true;
+        summary.textContent = '請按「查詢時段」載入新日期';
+    });
     render();
     group('fallback').hidden = true;
     group('picker').hidden = false;
-    window.addEventListener('pageshow', event => { if (event.persisted) render(); });
+    window.addEventListener('pageshow', event => { if (event.persisted) {
+            dateInput.value = day || form.dataset.day;
+            group('picker').hidden = false;
+            render();
+        } });
 })();
 </script>

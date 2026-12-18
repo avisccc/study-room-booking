@@ -13,7 +13,7 @@
             <p class="{{ category }}" role="status">{{ message }}</p>
             {% endfor %}
             <p>開始至開始後 10 分鐘內，請核對預約者本人身分後辦理報到。</p>
-            <form class="opening-form" action="{{ url_for('admin_reservations') }}" method="get">
+            <form class="opening-form date-time-grid" action="{{ url_for('admin_reservations') }}" method="get">
                 <label>日期 <input type="date" name="date" value="{{ filters.date }}" required></label>
                 <label>討論室
                     <select name="room">
@@ -23,8 +23,8 @@
                         {% endfor %}
                     </select>
                 </label>
-                <label>開始時間 <input type="time" name="start_time" value="{{ filters.start_time }}"></label>
-                <label>結束時間 <input type="time" name="end_time" value="{{ filters.end_time }}"></label>
+                <label class="time-field">開始時間 <input type="time" name="start_time" value="{{ filters.start_time }}"></label>
+                <label class="time-field">結束時間 <input type="time" name="end_time" value="{{ filters.end_time }}"></label>
                 <label>查詢範圍
                     <select name="mode">
                         <option value="all">全部預約</option>
@@ -114,9 +114,12 @@
             </table>
         </section>
         <section class="panel desk" id="hours">
+            {% include "_weekly_hours.html" %}
+        </section>
+        <section class="panel desk">
             <h2>設定單日開放時段</h2>
-            <p>儲存後會更新該房間在所選日期的開放時段。</p>
-            <form class="opening-form" method="post" action="{{ url_for('update_room_opening_hours') }}">
+            <p>單日設定優先於每週規則，包含先前已排定的日期。其他日期不受影響。</p>
+            <form class="opening-form date-time-grid" method="post" action="{{ url_for('update_room_opening_hours') }}">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                 <label>討論室
                     <select name="name" required>
@@ -126,14 +129,37 @@
                     </select>
                 </label>
                 <label>日期 <input type="date" name="date" required></label>
-                <label>開始時間 <input type="time" name="start_time" step="3600" required></label>
-                <label>結束時間 <input type="time" name="end_time" step="3600" required></label>
+                <label class="time-field">開始時間 <input type="time" name="start_time" step="3600" required></label>
+                <label class="time-field">結束時間 <input type="time" name="end_time" step="3600" required></label>
                 <button type="submit">儲存時段</button>
             </form>
             {% else %}
             <p>目前沒有討論室資料。</p>
             {% endif %}
 
+        </section>
+        <section class="panel desk">
+            <h2 id="room-log">討論室操作紀錄</h2>
+            {% for change in room_changes %}
+            <article>
+                <strong>{{ change.action }} · {{ change.room }}</strong>
+                <p><time datetime="{{ change.occurred_at }}">{{ change.occurred_at[:19]|replace('T', ' ') }}</time> · {{ change.actor }}</p>
+                {% for line in change.detail.splitlines() %}<p>{{ line[:-3] ~ '已移除固定時段' if change.action == '移除每週時段' and line.endswith(' → 未設定') else line }}</p>{% endfor %}
+            </article>
+            {% else %}
+            <p>這一頁沒有操作紀錄。</p>
+            {% endfor %}
+            {% if log_page > 1 or more_changes %}
+            <nav class="log-pages" aria-label="操作紀錄分頁">
+                {% if log_page > 1 %}
+                <a href="{{ url_for('admin_rooms', log_page=log_page-1, _anchor='room-log') }}">上一頁</a>
+                {% endif %}
+                <span>第 {{ log_page }} 頁</span>
+                {% if more_changes %}
+                <a href="{{ url_for('admin_rooms', log_page=log_page+1, _anchor='room-log') }}">下一頁</a>
+                {% endif %}
+            </nav>
+            {% endif %}
         </section>
         {% else %}
         <section class="staff-intro">

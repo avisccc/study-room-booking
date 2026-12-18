@@ -91,3 +91,27 @@ class RescheduleReservationTest(unittest.TestCase):
         self.assertIn('data-room="原討論室"', page)
         self.assertIn('data-hours="1"', page)
         self.assertIn('id="save-change" disabled', page)
+
+    def test_cross_week_when_original_week_has_no_alternatives(self):
+        from weekly_schedule import set_weekly
+        self.enterContext(patch.object(app, "local_now", return_value=datetime(2099, 4, 1, 9)))
+        weekday = str(datetime(2099, 4, 8).weekday())
+        self.assertIsNone(set_weekly(self.database, "原討論室", [weekday], "14:00", "16:00"))
+        with closing(connect(self.database)) as db, db:
+            db.execute("UPDATE schedule_slots SET reserved=1 WHERE room='空閒討論室'")
+        url = "/reservations/mine?edit=1"
+        page = self.client.get(url).text
+        self.assertIn('name="new_date"', page)
+        self.assertIn('所選週沒有可改訂', page)
+        for invalid in ("2099-03-31", "invalid"):
+            self.assertIn('有效日期', self.client.get(url + "&new_date=" + invalid).text)
+        page = self.client.get(url + "&new_date=2099-04-08").text
+        self.assertIn('data-day="2099-04-08"', page)
+        self.assertIn('2099-04-08 14:00–16:00 原討論室', page)
+        token = re.search(r'name="csrf_token" value="([^"]+)"', page)[1]
+        result = self.client.post("/reservations/reschedule", data={
+            "csrf_token": token, "reservation_id": "1",
+            "target": '["原討論室","2099-04-08","14:00","16:00"]'
+        }, follow_redirects=True)
+        self.assertIn("預約已修改", result.text)
+        self.assertIn('data-day="2099-04-08"', self.client.get(url).text)

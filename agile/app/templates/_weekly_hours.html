@@ -1,0 +1,39 @@
+{% set names = '一二三四五六日' %}
+<h2>每週固定開放時段</h2>
+<p>從今天起每週重複，可複選星期。同一間討論室每天一段，重新儲存會替換所選星期的設定。</p>
+<form class="opening-form date-time-grid" method="post" action="{{ url_for('update_weekly') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label>討論室<select name="name" required>
+        {% for room in rooms %}<option value="{{ room.room }}">{{ room.room }}{{ '（停用）' if not room.active }}</option>{% endfor %}
+    </select></label>
+    <label class="time-field">開始時間<input type="time" name="start_time" step="3600" required></label>
+    <label class="time-field">結束時間<input type="time" name="end_time" step="3600" required></label>
+    <fieldset class="weekdays">
+        <legend>每週重複</legend>
+        {% for day in names %}
+        <label><input type="checkbox" name="weekday" value="{{ loop.index0 }}">週{{ day }}</label>
+        {% endfor %}
+    </fieldset>
+    <button type="submit">儲存每週時段</button>
+</form>
+{% if rules %}
+<details>
+    <summary>已儲存的每週時段（{{ rules|length }} 筆）</summary>
+    {% for group in rules|groupby('room', case_sensitive=true) %}
+    <details>
+        <summary>{{ group.grouper }}（{{ group.list|length }} 天）</summary>
+        {% for r in group.list %}
+<form class="saved-rule" method="post" action="{{ url_for('update_weekly') }}"
+      onsubmit="return confirm('移除這個星期的固定規則？其他星期與單日設定會保留。')">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="name" value="{{ r.room }}">
+    <input type="hidden" name="weekday" value="{{ r.weekday }}">
+    <strong>{{ r.room }}</strong> <span>每週{{ names[r.weekday] }}</span>
+    <span>{{ r.start_time }}–{{ r.end_time }}</span>
+    <button name="action" value="remove" aria-label="移除 {{ r.room }} 每週{{ names[r.weekday] }}規則">移除</button>
+</form>
+        {% endfor %}
+    </details>
+    {% endfor %}
+</details>
+{% else %}<p>尚未設定每週時段。</p>{% endif %}
