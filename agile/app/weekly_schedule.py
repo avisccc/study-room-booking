@@ -5,6 +5,7 @@ from db_backend import connect, target, is_pg, lock_write
 from contextlib import closing
 from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
+from uuid import uuid4
 
 
 def local_now():
@@ -48,7 +49,17 @@ def weekly_rules(path):
         return db.execute("SELECT * FROM weekly_hours ORDER BY room, weekday").fetchall()
 
 
-def set_weekly(path, room, days, start, end, remove=False):
+def record_room_change(db, actor, action, room, detail):
+    db.execute("INSERT INTO room_changes VALUES (?, ?, ?, ?, ?, ?)",
+               (uuid4().hex, local_now().isoformat(), actor, action, room, detail))
+
+
+def recent_room_changes(path):
+    with closing(connect(path, named=True)) as db:
+        return db.execute("SELECT * FROM room_changes ORDER BY occurred_at DESC, id DESC LIMIT 50").fetchall()
+
+
+def set_weekly(path, room, days, start, end, remove=False, *, actor="系統"):
     if not days or any(day not in tuple("0123456") for day in days):
         return "請選擇星期。"
     valid = {f"{h:02}:00" for h in range(24)}
@@ -79,6 +90,9 @@ def set_weekly(path, room, days, start, end, remove=False):
             if not remove:
                 db.execute("INSERT INTO weekly_hours VALUES (?,?,?,?,?)",
                            (room, weekday, start, end, today))
+        labels = "、".join("週" + "一二三四五六日"[day] for day in weekdays)
+        detail = labels if remove else f"{labels} {start}–{end}"
+        record_room_change(db, actor, "移除每週時段" if remove else "設定每週時段", room, detail)
 
 
 def weekly_slots(db_path, *, exclude_id=None, anchor=None):
@@ -232,6 +246,9 @@ def init_schedule(db_path, *, demo=False):
             room TEXT NOT NULL, weekday INTEGER NOT NULL CHECK(weekday BETWEEN 0 AND 6),
             start_time TEXT NOT NULL, end_time TEXT NOT NULL, since_day TEXT NOT NULL,
             PRIMARY KEY(room, weekday))""")
+        connection.execute("""CREATE TABLE IF NOT EXISTS room_changes (
+            id TEXT PRIMARY KEY, occurred_at TEXT NOT NULL, actor TEXT NOT NULL,
+            action TEXT NOT NULL, room TEXT NOT NULL, detail TEXT NOT NULL)""")
         if demo:
             monday = week_start()
             demo_slots = [
@@ -446,7 +463,7 @@ def managed_rooms(db_path):
         ).fetchall()
 
 
-def set_room_status(db_path, room, active):
+def set_room_status(db_path, room, active, *, actor="系統"):
     with closing(connect(db_path)) as connection, connection:
         lock_write(connection)
         exists = connection.execute(
@@ -474,10 +491,11 @@ def set_room_status(db_path, room, active):
             """,
             (room, int(active)),
         )
+        record_room_change(connection, actor, "啟用討論室" if active else "停用討論室", room, "")
     return None
 
 
-def set_room_opening_hours(db_path, room, slot_date, start_time, end_time):
+def set_room_opening_hours(db_path, room, slot_date, start_time, end_time, *, actor="系統"):
     try:
         start = datetime.fromisoformat(f"{slot_date}T{start_time}")
         end = datetime.fromisoformat(f"{slot_date}T{end_time}")
@@ -528,6 +546,7 @@ def set_room_opening_hours(db_path, room, slot_date, start_time, end_time):
             slots.append((room, slot_date, first, last, int(reserved)))
             start = next_start
         connection.executemany("INSERT INTO schedule_slots VALUES (?, ?, ?, ?, ?)", slots)
+        record_room_change(connection, actor, "設定單日時段", room, f"{slot_date} {start_time}–{end_time}")
     return None
 
 

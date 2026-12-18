@@ -138,6 +138,18 @@
             {% endif %}
 
         </section>
+        <section class="panel desk">
+            <h2>近期討論室操作紀錄</h2>
+            {% for change in room_changes %}
+            <article>
+                <strong>{{ change.action }} · {{ change.room }}</strong>
+                <p><time datetime="{{ change.occurred_at }}">{{ change.occurred_at[:19]|replace('T', ' ') }}</time> · {{ change.actor }}</p>
+                {% if change.detail %}<p>{{ change.detail }}</p>{% endif %}
+            </article>
+            {% else %}
+            <p>目前沒有操作紀錄。</p>
+            {% endfor %}
+        </section>
         {% else %}
         <section class="staff-intro">
             <small>{{ schedule_now[:10]|replace('-', ' / ') }}</small>

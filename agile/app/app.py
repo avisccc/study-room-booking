@@ -12,7 +12,7 @@ import os
 import json
 
 from weekly_schedule import (
-    set_weekly, weekly_rules, check_in, save_room, book_slot, cancel_reservation, init_schedule, local_now, local_today,
+    recent_room_changes, set_weekly, weekly_rules, check_in, save_room, book_slot, cancel_reservation, init_schedule, local_now, local_today,
     reservations_for_student, reschedule_options, reschedule_reservation,
     reservations_for_admin, managed_rooms, set_room_opening_hours, set_room_status, slots_for_time_range, weekly_slots,
 )
@@ -270,7 +270,8 @@ def admin_rooms():
     if session.get("role") != "admin":
         abort(403)
     init_schedule(DB_PATH)
-    return render_template("admin.html", rooms=managed_rooms(DB_PATH), rules=weekly_rules(DB_PATH))
+    return render_template("admin.html", rooms=managed_rooms(DB_PATH), rules=weekly_rules(DB_PATH),
+                           room_changes=recent_room_changes(DB_PATH))
 
 
 @app.post("/admin/rooms/weekly")
@@ -283,7 +284,7 @@ def update_weekly():
     form = request.form
     remove = form.get("action") == "remove"
     error = set_weekly(DB_PATH, form.get("name"), form.getlist("weekday"),
-                       form.get("start_time"), form.get("end_time"), remove)
+                       form.get("start_time"), form.get("end_time"), remove, actor=session["username"])
     message = "已移除每週設定，單日時段仍保留。" if remove else "已儲存每週時段，單日設定優先。"
     flash(error or message, "error" if error else "success")
     return redirect(url_for("admin_rooms"))
@@ -313,7 +314,7 @@ def update_room_status():
     if active not in ("0", "1"):
         abort(400)
     init_schedule(DB_PATH)
-    error = set_room_status(DB_PATH, request.form.get("name", ""), active == "1")
+    error = set_room_status(DB_PATH, request.form.get("name", ""), active == "1", actor=session["username"])
     flash(error or "討論室狀態已更新。", "error" if error else "success")
     return redirect(url_for("admin_rooms"))
 
@@ -327,7 +328,7 @@ def update_room_opening_hours():
 
     init_schedule(DB_PATH)
     values = (request.form.get(key, "") for key in ("name", "date", "start_time", "end_time"))
-    error = set_room_opening_hours(DB_PATH, *values)
+    error = set_room_opening_hours(DB_PATH, *values, actor=session["username"])
     flash(error or "開放時段已更新。", "error" if error else "success")
     return redirect(url_for("admin_rooms"))
 

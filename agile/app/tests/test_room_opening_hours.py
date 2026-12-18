@@ -100,3 +100,20 @@ class OpeningHoursTest(unittest.TestCase):
         with self.client.session_transaction() as session:
             session.update(username="amy", role="student")
         self.assertEqual(self.client.post(url, data=data).status_code, 403)
+
+    def test_room_changes_record_successful_actions_only(self):
+        page = self.update("08:00", "12:00").text
+        token = re.search(r'name="csrf_token" value="([^"]+)"', page)[1]
+        self.assertIn("08:00–12:00", page)
+        self.update("12:00", "08:00")
+        data = {"name": "A", "csrf_token": token}
+        for active in ("0", "1"):
+            self.client.post("/admin/rooms/status", data={**data, "active": active})
+        weekly = {**data, "weekday": "0", "start_time": "09:00", "end_time": "12:00"}
+        self.client.post("/admin/rooms/weekly", data=weekly)
+        self.client.post("/admin/rooms/weekly", data={**weekly, "action": "remove"})
+        with closing(connect(self.db)) as db:
+            rows = db.execute("SELECT action, room, actor, occurred_at FROM room_changes").fetchall()
+        self.assertCountEqual([row[0] for row in rows],
+            ["設定單日時段", "停用討論室", "啟用討論室", "設定每週時段", "移除每週時段"])
+        self.assertTrue(all(row[1] == "A" and row[2] == "admin" and row[3] for row in rows))
