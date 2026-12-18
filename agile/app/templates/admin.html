@@ -139,16 +139,27 @@
 
         </section>
         <section class="panel desk">
-            <h2>近期討論室操作紀錄</h2>
+            <h2 id="room-log">討論室操作紀錄</h2>
             {% for change in room_changes %}
             <article>
                 <strong>{{ change.action }} · {{ change.room }}</strong>
                 <p><time datetime="{{ change.occurred_at }}">{{ change.occurred_at[:19]|replace('T', ' ') }}</time> · {{ change.actor }}</p>
-                {% if change.detail %}<p>{{ change.detail }}</p>{% endif %}
+                {% for line in change.detail.splitlines() %}<p>{{ line }}</p>{% endfor %}
             </article>
             {% else %}
-            <p>目前沒有操作紀錄。</p>
+            <p>這一頁沒有操作紀錄。</p>
             {% endfor %}
+            {% if log_page > 1 or more_changes %}
+            <nav class="log-pages" aria-label="操作紀錄分頁">
+                {% if log_page > 1 %}
+                <a href="{{ url_for('admin_rooms', log_page=log_page-1, _anchor='room-log') }}">上一頁</a>
+                {% endif %}
+                <span>第 {{ log_page }} 頁</span>
+                {% if more_changes %}
+                <a href="{{ url_for('admin_rooms', log_page=log_page+1, _anchor='room-log') }}">下一頁</a>
+                {% endif %}
+            </nav>
+            {% endif %}
         </section>
         {% else %}
         <section class="staff-intro">

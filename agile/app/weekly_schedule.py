@@ -54,9 +54,10 @@ def record_room_change(db, actor, action, room, detail):
                (uuid4().hex, local_now().isoformat(), actor, action, room, detail))
 
 
-def recent_room_changes(path):
+def recent_room_changes(path, page=1):
     with closing(connect(path, named=True)) as db:
-        return db.execute("SELECT * FROM room_changes ORDER BY occurred_at DESC, id DESC LIMIT 50").fetchall()
+        return db.execute("SELECT * FROM room_changes ORDER BY occurred_at DESC, id DESC LIMIT 11 OFFSET ?",
+                          ((page - 1) * 10,)).fetchall()
 
 
 def set_weekly(path, room, days, start, end, remove=False, *, actor="系統"):
@@ -85,13 +86,20 @@ def set_weekly(path, room, days, start, end, remove=False, *, actor="系統"):
             if date.fromisoformat(day).weekday() in weekdays and (remove or first < start or last > end):
                 return f"{day} 已有預約 {first}–{last}，本次設定未變更。"
         db.execute("INSERT INTO room_status VALUES (?, 1) ON CONFLICT DO NOTHING", (room,))
+        changes = []
         for weekday in weekdays:
+            previous = db.execute(
+                "SELECT start_time, end_time FROM weekly_hours WHERE room=? AND weekday=?",
+                (room, weekday),
+            ).fetchone()
+            before = "–".join(previous) if previous else "未設定"
+            after = "未設定" if remove else f"{start}–{end}"
+            changes.append(f"週{'一二三四五六日'[weekday]}　{before} → {after}")
             db.execute("DELETE FROM weekly_hours WHERE room=? AND weekday=?", (room, weekday))
             if not remove:
                 db.execute("INSERT INTO weekly_hours VALUES (?,?,?,?,?)",
                            (room, weekday, start, end, today))
-        labels = "、".join("週" + "一二三四五六日"[day] for day in weekdays)
-        detail = labels if remove else f"{labels} {start}–{end}"
+        detail = "\n".join(changes)
         record_room_change(db, actor, "移除每週時段" if remove else "設定每週時段", room, detail)
 
 
@@ -472,6 +480,9 @@ def set_room_status(db_path, room, active, *, actor="系統"):
         ).fetchone()
         if not exists:
             return "找不到這間討論室。"
+        previous = connection.execute("SELECT active FROM room_status WHERE room=?", (room,)).fetchone()
+        before = "已停用" if previous and not previous[0] else "啟用中"
+        after = "啟用中" if active else "已停用"
         if not active:
             now = local_now()
             occupied = connection.execute(
@@ -491,7 +502,7 @@ def set_room_status(db_path, room, active, *, actor="系統"):
             """,
             (room, int(active)),
         )
-        record_room_change(connection, actor, "啟用討論室" if active else "停用討論室", room, "")
+        record_room_change(connection, actor, "啟用討論室" if active else "停用討論室", room, f"{before} → {after}")
     return None
 
 
@@ -532,6 +543,18 @@ def set_room_opening_hours(db_path, room, slot_date, start_time, end_time, *, ac
         if excluded:
             return "新的開放時間未涵蓋既有有效預約，無法儲存。"
 
+        sql, params = effective_slots([start.date()])
+        previous = connection.execute(
+            sql + "SELECT start_time, end_time FROM openings WHERE room=? ORDER BY start_time",
+            params + (room,),
+        ).fetchall()
+        ranges = []
+        for first, last in previous:
+            if ranges and first <= ranges[-1][1]:
+                ranges[-1][1] = max(last, ranges[-1][1])
+            else:
+                ranges.append([first, last])
+        before = "、".join("–".join(span) for span in ranges) or "未開放"
         demo_bookings = connection.execute(
             "SELECT start_time, end_time FROM schedule_slots WHERE room = ? AND slot_date = ? AND reserved = 1",
             (room, slot_date),
@@ -546,7 +569,7 @@ def set_room_opening_hours(db_path, room, slot_date, start_time, end_time, *, ac
             slots.append((room, slot_date, first, last, int(reserved)))
             start = next_start
         connection.executemany("INSERT INTO schedule_slots VALUES (?, ?, ?, ?, ?)", slots)
-        record_room_change(connection, actor, "設定單日時段", room, f"{slot_date} {start_time}–{end_time}")
+        record_room_change(connection, actor, "設定單日時段", room, f"{slot_date}　{before} → {start_time}–{end_time}")
     return None
 
 

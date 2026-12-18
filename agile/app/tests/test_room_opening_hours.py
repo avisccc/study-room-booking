@@ -117,3 +117,15 @@ class OpeningHoursTest(unittest.TestCase):
         self.assertCountEqual([row[0] for row in rows],
             ["設定單日時段", "停用討論室", "啟用討論室", "設定每週時段", "移除每週時段"])
         self.assertTrue(all(row[1] == "A" and row[2] == "admin" and row[3] for row in rows))
+
+    def test_room_log_shows_previous_hours_and_paginates(self):
+        page = self.update("08:00", "12:00").text
+        self.assertIn("10:00–11:00 → 08:00–12:00", page)
+        for _ in range(10):
+            self.update("09:00", "12:00")
+        first = self.client.get("/admin/rooms").text
+        second = self.client.get("/admin/rooms?log_page=2").text
+        self.assertIn("下一頁", first)
+        self.assertNotIn("10:00–11:00 → 08:00–12:00", first)
+        self.assertIn("10:00–11:00 → 08:00–12:00", second)
+        self.assertIn("上一頁", second)

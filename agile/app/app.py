@@ -270,8 +270,10 @@ def admin_rooms():
     if session.get("role") != "admin":
         abort(403)
     init_schedule(DB_PATH)
+    page = min(100_000_000, max(1, request.args.get("log_page", 1, type=int)))
+    changes = recent_room_changes(DB_PATH, page)
     return render_template("admin.html", rooms=managed_rooms(DB_PATH), rules=weekly_rules(DB_PATH),
-                           room_changes=recent_room_changes(DB_PATH))
+                           room_changes=changes[:10], log_page=page, more_changes=len(changes) > 10)
 
 
 @app.post("/admin/rooms/weekly")

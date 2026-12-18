@@ -16,7 +16,13 @@
     </fieldset>
     <button type="submit">儲存每週時段</button>
 </form>
-{% for r in rules %}
+{% if rules %}
+<details>
+    <summary>已儲存的每週時段（{{ rules|length }} 筆）</summary>
+    {% for group in rules|groupby('room', case_sensitive=true) %}
+    <details>
+        <summary>{{ group.grouper }}（{{ group.list|length }} 天）</summary>
+        {% for r in group.list %}
 <form class="saved-rule" method="post" action="{{ url_for('update_weekly') }}"
       onsubmit="return confirm('移除這個星期的固定規則？其他星期與單日設定會保留。')">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
@@ -26,4 +32,8 @@
     <span>{{ r.start_time }}–{{ r.end_time }}</span>
     <button name="action" value="remove" aria-label="移除 {{ r.room }} 每週{{ names[r.weekday] }}規則">移除</button>
 </form>
-{% else %}<p>尚未設定每週時段。</p>{% endfor %}
+        {% endfor %}
+    </details>
+    {% endfor %}
+</details>
+{% else %}<p>尚未設定每週時段。</p>{% endif %}
