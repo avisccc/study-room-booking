@@ -1,153 +1,246 @@
 # 瀑布組 UML 循序圖
 
-> 依據 `waterfall/SRS.md` 核心流程繪製，涵蓋被動關聯觸發（FR-48）與通知去重（FR-44）。
+> 依據 `waterfall/SRS.md` v1.1 的核心流程繪製，保留原有預約、候補、報到與設備流程，並補上帳號密碼登入、角色授權、被動關聯觸發（FR-48）及通知去重（FR-44）。
 
 ---
 
-## 1. 預約與多人邀請／候補循序圖
+## 1. 登入／登出循序圖
 
 ```mermaid
 sequenceDiagram
     autonumber
-    actor 預約者
-    actor 受邀者
-    participant 前端 as 學生前端
-    participant 服務端 as 預約核心服務
-    participant DB as 資料庫(Prisma)
-    participant Mail as MockMail
+    actor User as 學生／館員
+    participant Web as Flask 登入頁面
+    participant CSRF as CSRF 防護
+    participant Identity as IdentityService
+    participant DB as PostgreSQL
+    participant Session as Session 機制
 
-    預約者->>前端: 1. 提交預約 (選時段/受邀名單/同意候補)
-    前端->>服務端: requestBooking(...)
-    
-    Note over 服務端,DB: 依 FR-48：被動處理相關逾期與點數恢復
-    服務端->>DB: 處理該房逾期未到場與到期完成 [FR-33, 34, 48]
-    服務端->>DB: 補算預約者到期恢復點數 [FR-40, 48]
-    服務端->>DB: 檢查預約限制與額度 [FR-12~17, 25]
-    
-    alt 規則或資格檢查不符
-        服務端-->>前端: 回傳錯誤原因 (如停權/超額)
-    else 單人預約無衝突
-        服務端->>DB: 建立 Booking (已預約) [FR-08]
-        服務端->>Mail: 寄送預約成立通知 [FR-41, 44]
-        服務端-->>前端: 預約成功
-    else 單人遇衝突且同意候補
-        服務端->>DB: 建立 WaitlistEntry (候補中) [FR-26]
-        服務端-->>前端: 已加入候補名單
-    else 多人預約
-        服務端->>DB: 建立 Booking(待確認) 與邀請清單 [FR-21, 22]
-        服務端->>Mail: 寄送邀請通知給受邀者 [FR-21, 41]
-        服務端-->>前端: 待確認預約已建立
-        
-        受邀者->>前端: 2. 查看並回覆邀請 [FR-23, 24]
-        前端->>服務端: respondInvitation(...)
-        alt 受邀者拒絕
-            服務端->>DB: 更新 Booking 為已取消 [FR-24]
-            服務端->>Mail: 寄送取消通知 [FR-24, 41]
+    User->>Web: GET /login
+    Web-->>User: 登入表單＋CSRF token
+    User->>Web: POST 帳號、密碼、CSRF token
+    Web->>CSRF: 驗證 token
+    alt token 無效
+        CSRF-->>User: 400 拒絕
+    else token 有效
+        Web->>Identity: authenticate(username, password)
+        Identity->>DB: 依 username 查 UserAccount
+        DB-->>Identity: passwordHash、role、studentId、isActive
+        Identity->>Identity: 安全雜湊比較
+        alt 帳號不存在／停用／密碼錯誤
+            Identity-->>Web: AuthenticationError
+            Web-->>User: 帳號或密碼錯誤（不揭露原因）
+        else 驗證成功
+            Identity->>Session: 清除舊狀態並建立新 SessionContext
+            Session-->>Web: Session cookie
+            Web-->>User: 依 STUDENT／LIBRARIAN 導向首頁
+        end
+    end
+
+    User->>Web: POST /logout＋CSRF token
+    Web->>CSRF: 驗證 token
+    Web->>Identity: endSession(currentSession)
+    Identity->>Session: 撤銷／清除登入狀態
+    Web-->>User: 導向登入頁
+```
+
+原始檔：[`sequence-login.mmd`](./sequence-login.mmd)
+
+---
+
+## 2. 預約與多人邀請／候補循序圖
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor Requester as 預約者
+    actor Invitee as 受邀者
+    participant Web as Flask 學生頁面／API
+    participant Identity as IdentityService
+    participant Reconciler as StateReconciler
+    participant Booking as BookingService
+    participant Invitation as InvitationService
+    participant Policy as AvailabilityPolicy
+    participant Waitlist as WaitlistService
+    participant DB as PostgreSQL
+    participant Notify as NotificationService
+
+    Requester->>Web: 提交房間、時段、受邀名單、候補意向
+    Web->>Identity: requireRole(session, STUDENT)
+    Web->>Reconciler: reconcile(room＋slot＋requester, now)
+    Reconciler->>DB: 補算相關到期狀態／點數／候補失效
+    Web->>Booking: create(request, authenticatedStudentId)
+    Booking->>Policy: check(room, slot, requester, participants, null)
+
+    alt 非房間衝突規則不符
+        Booking-->>Web: DomainError（原因）
+    else 單人且可預約
+        Booking->>DB: 交易建立 BOOKED
+        Booking->>Notify: enqueue(成立事件, 預約者)
+        Booking-->>Web: 預約成功
+    else 單人僅房間衝突且同意候補
+        Booking->>Waitlist: join(request, requester)
+        Waitlist->>DB: 建立 WAITING（不占房／額度）
+        Waitlist-->>Web: 已加入候補
+    else 有受邀者
+        Booking->>DB: 交易建立 PENDING_CONFIRMATION＋邀請＋agreeToWaitlist
+        Booking->>Notify: enqueue(邀請事件, 各受邀者)
+        Booking-->>Web: 待確認
+    end
+
+    Invitee->>Web: 接受自己的邀請
+    Web->>Identity: requireStudentOwner(session, inviteeId)
+    Web->>Reconciler: reconcile(bookingId＋invitationId, now)
+    Reconciler->>DB: 鎖定並檢查申請狀態與 startAt
+    alt 仍待確認且已到開始時間
+        Reconciler->>DB: 交易設 CANCELLED、結束未完成邀請
+        Reconciler->>Notify: enqueue(邀請逾期事件, 所有相關人)
+        Reconciler-->>Web: 申請已逾期，不得接受
+    else 申請已取消／結案
+        Reconciler-->>Web: 狀態不允許接受
+    else 仍待確認且尚未到開始時間
+        Web->>Invitation: accept(invitationId, inviteeId)
+        Invitation->>DB: 鎖定申請並保存 respondedAt
+        alt 尚有人未回覆
+            Invitation-->>Web: 等待其他受邀者
         else 全員接受
-            服務端->>DB: 重驗房間/容量/資格 [FR-23, 25]
-            alt 重驗通過且無衝突
-                服務端->>DB: 更新 Booking 為已預約 [FR-23]
-                服務端->>Mail: 寄送成立通知 [FR-41, 44]
-            else 時段衝突且同意候補
-                服務端->>DB: Booking 轉已取消，建立 WaitlistEntry [FR-27]
-                服務端->>Mail: 寄送已轉候補通知 [FR-27, 41]
+            Invitation->>Policy: 依最新資料重驗共用成立規則
+            alt 全部通過
+                Invitation->>Booking: createFromAcceptedInvitation(application, participants, tx)
+                Booking->>DB: 交易更新為 BOOKED＋參與名單
+            else 只有房間衝突且 agreeToWaitlist=true
+                Invitation->>Waitlist: join(保留預約者＋參與者)
+                Waitlist->>DB: 申請結案＋建立 WAITING
+            else 未同意候補或其他規則不符
+                Invitation->>DB: 取消申請並保存原因
             end
+            Invitation->>Notify: enqueue(結果事件, 所有相關人)
         end
     end
 ```
 
+原始檔：[`sequence-booking.mmd`](./sequence-booking.mmd)
+
 ---
 
-## 2. 取消預約與候補自動遞補循序圖
+## 3. 取消預約與候補自動遞補循序圖
 
 ```mermaid
 sequenceDiagram
     autonumber
-    actor 預約者
-    participant 前端 as 學生前端
-    participant 服務端 as 預約核心服務
-    participant DB as 資料庫(Prisma)
-    participant Mail as MockMail
+    actor Requester as 預約者
+    participant Web as Flask 學生頁面／API
+    participant Identity as IdentityService
+    participant Booking as BookingService
+    participant Waitlist as WaitlistService
+    participant Policy as AvailabilityPolicy
+    participant DB as PostgreSQL
+    participant Notify as NotificationService
 
-    預約者->>前端: 點擊「取消預約」
-    前端->>服務端: cancelBooking(bookingId)
+    Requester->>Web: 取消 bookingId
+    Web->>Identity: requireStudentOwner(session, requesterId)
+    Web->>Booking: cancel(bookingId, requesterId)
 
-    alt 非本人 或 已預約距開始 < 3hr
-        服務端-->>前端: 拒絕取消 [FR-11, 18]
-    else 待確認於開始前取消
-        服務端->>DB: 更新為已取消，結束邀請 [FR-11]
-        服務端->>Mail: 寄送取消通知 [FR-11, 41]
-        服務端-->>前端: 取消成功
-    else 已預約且距開始 >= 3hr
-        服務端->>DB: 更新 Booking 為已取消 (釋出額度) [FR-11, 19]
-        服務端->>Mail: 寄送取消通知 [FR-41]
-        
-        Note over 服務端,DB: 依 FR-30, 31：同房候補依序逐筆檢核
-        服務端->>DB: 查詢該房「候補中」清單 [FR-28]
-        loop 逐筆檢查候補
-            alt 候補已過開始時間
-                服務端->>DB: 更新候補為已失效 [FR-31]
-                服務端->>Mail: 通知候補失效 [FR-41]
-            else 候補未過期
-                服務端->>DB: 檢核全段時段與預約資格 [FR-30]
-                alt 符合資格且全段空閒
-                    服務端->>DB: 候補轉已遞補，建立新 Booking [FR-30]
-                    服務端->>Mail: 寄送遞補成功通知 [FR-30, 41]
-                else 仍衝突或資格不符
-                    服務端->>DB: 維持候補中，記錄跳過原因 [FR-31]
+    alt 非本人或狀態不是 PENDING_CONFIRMATION／BOOKED
+        Booking-->>Web: 拒絕並保留原預約
+    else PENDING_CONFIRMATION 且尚未到開始時間
+        Booking->>DB: 交易設 CANCELLED、結束邀請
+        Booking->>Notify: 通知所有受邀者
+        Booking-->>Web: 取消成功（不觸發遞補）
+    else PENDING_CONFIRMATION 已到開始時間
+        Booking-->>Web: 申請已逾期，不接受取消操作
+    else BOOKED 且距開始少於 3 小時
+        Booking-->>Web: 拒絕並保留原預約
+    else BOOKED 且距開始至少 3 小時
+        Booking->>DB: 交易設 CANCELLED、釋出占用
+        Booking->>Waitlist: promoteForRoom(roomId, transaction)
+        Waitlist->>DB: 依 joinedAt 讀取同房間全部 WAITING
+        loop 同房間逐筆檢查（不限取消時段重疊者）
+            alt 開始時間已到
+                Waitlist->>DB: 設 EXPIRED＋statusChangedAt
+                Waitlist->>Notify: enqueue(失效事件, 相關人)
+            else 尚未過期
+                Waitlist->>Policy: check(完整時段, 預約者, 參與者, null)
+                alt 規則通過且完整時段空閒
+                    Waitlist->>Booking: createFromWaitlist(entry, transaction)
+                    Booking->>DB: 建立 BOOKED；候補設 PROMOTED
+                    Waitlist->>Notify: enqueue(遞補成功事件, 相關人)
+                else 暫時不符合
+                    Waitlist->>DB: 保留 WAITING、記 lastSkipReason
                 end
             end
         end
-        服務端-->>前端: 取消與遞補完成
+        Booking->>Notify: enqueue(取消事件, 預約者與參與者)
+        Booking-->>Web: 取消及本輪遞補完成
     end
 ```
 
+原始檔：[`sequence-cancel-waitlist.mmd`](./sequence-cancel-waitlist.mmd)
+
 ---
 
-## 3. 館員報到、未到場記點與虛擬設備控制循序圖
+## 4. 館員報到、未到場記點與虛擬設備控制循序圖
 
 ```mermaid
 sequenceDiagram
     autonumber
-    actor 館員
-    actor 預約者
-    participant 介面 as 系統介面
-    participant 服務端 as 報到與設備服務
-    participant 設備 as 虛擬設備介面
-    participant DB as 資料庫(Prisma)
-    participant Mail as MockMail
+    actor Librarian as 館員
+    actor Requester as 預約者
+    participant Web as Flask 館員／學生頁面
+    participant Identity as IdentityService
+    participant Reconciler as StateReconciler
+    participant Booking as BookingService
+    participant Penalty as PenaltyService
+    participant Device as DeviceGateway
+    participant DB as PostgreSQL
+    participant Notify as NotificationService
 
-    館員->>介面: 1. 查詢當日預約清單 [FR-07]
-    介面->>服務端: queryBookings(...)
-    
-    Note over 服務端,DB: 依 FR-48：範圍內檢查逾期未到場與提醒
-    服務端->>DB: 找出已預約且逾開始 10min 之紀錄 [FR-33, 48]
-    loop 逾時未到場處理
-        服務端->>DB: 設為未到場，預約者 +1pt [FR-33, 37]
-        服務端->>DB: 滿 3 點啟動/延長 7 天停權 [FR-38, 39]
-        服務端->>設備: 關閉該房設備 [FR-47]
-        服務端->>Mail: 寄送記點停權通知 [FR-41]
+    Librarian->>Web: 查詢待報到／即將開始預約
+    Web->>Identity: requireRole(session, LIBRARIAN)
+    Web->>Reconciler: reconcile(查詢房間＋時段, now)
+    Reconciler->>DB: 找出範圍內逾 +10 分鐘仍 BOOKED 者
+    loop 每筆新未到場事件
+        Reconciler->>Booking: markNoShow(bookingId, transaction)
+        Booking->>Penalty: recordNoShow(requesterId, bookingId, transaction)
+        Booking->>Device: setPower(roomId, off, NO_SHOW)
+        Booking->>Notify: enqueue(記點／停權事件, 預約者)
     end
-    服務端->>DB: 產生 <=30min 或 <=10min 提醒 [FR-42, 44]
-    服務端-->>介面: 回傳最新清單
+    Reconciler->>Notify: enqueue(符合門檻且尚未建立的提醒)
+    Reconciler-->>Web: 最新清單
 
-    館員->>介面: 2. 確認本人到場辦理報到 [FR-32]
-    介面->>服務端: checkIn(bookingId)
-    alt 於開始後 10min 內
-        服務端->>DB: 更新為已報到，記錄稽核 [FR-32, 49]
-        服務端-->>介面: 報到成功
-        
-        預約者->>介面: 3. 使用期間請求啟用設備 [FR-46]
-        介面->>服務端: activateDevice(...)
-        服務端->>設備: 驗證身分，發出開啟指令 [FR-45, 46]
-        設備-->>介面: 介面顯示設備已開啟
-        
-        館員->>介面: 4. 點擊提前結束 (或到期完成) [FR-34]
-        介面->>服務端: completeBooking(...)
-        服務端->>DB: 更新為已完成，記錄稽核 [FR-34, 49]
-        服務端->>設備: 自動關閉虛擬設備 [FR-34, 47]
-        設備-->>介面: 介面顯示設備已關閉
-    else 逾寬限期或狀態不符
-        服務端-->>介面: 拒絕報到 [FR-32]
+    Librarian->>Web: 確認預約者本人到場
+    Web->>Identity: requireRole(session, LIBRARIAN)
+    Web->>Booking: checkIn(bookingId, sharedLibrarianAccount)
+    alt BOOKED 且開始至 +10 分鐘（含）
+        Booking->>DB: 交易設 CHECKED_IN＋checkedInAt＋稽核
+        Booking-->>Web: 報到成功
+    else 狀態或時間不符
+        Booking-->>Web: 拒絕報到
+    end
+
+    Requester->>Web: 請求啟用設備
+    Web->>Identity: requireStudentOwner(session, requesterId)
+    Web->>Booking: activateDevices(bookingId, requesterId)
+    Booking->>DB: 驗證 requester、CHECKED_IN、有效期間
+    alt 有權且仍在使用期間
+        Booking->>Device: setPower(roomId, on, REQUESTER_ACTIVATION)
+        Device-->>Web: 設備已開啟
+    else 無權或狀態不符
+        Booking-->>Web: 拒絕且設備不變
+    end
+
+    Librarian->>Web: 點擊提前結束
+    Web->>Identity: requireRole(session, LIBRARIAN)
+    Web->>Booking: endEarly(bookingId, sharedLibrarianAccount)
+    alt CHECKED_IN 且尚未結束
+        Booking->>DB: 交易設 COMPLETED＋稽核
+        Booking->>Device: setPower(roomId, off, EARLY_END)
+        Booking-->>Web: 使用結束且設備已關閉
+    else 狀態不符
+        Booking-->>Web: 拒絕提前結束
     end
 ```
+
+原始檔：[`sequence-checkin-noshow.mmd`](./sequence-checkin-noshow.mmd)
+
+> 本輪已在 repo 外以 Mermaid CLI 12.2.0 驗證四張現行循序圖可正常渲染；repo 內既有 PNG 仍保留為 HW5 歷史版本，不誤標成 v1.1。

@@ -1,78 +1,78 @@
-# 瀑布組需求追溯表（Traceability Matrix）
+# 瀑布組需求追溯表 Traceability Matrix
 
 > **維護者**：C（瀑布組 建模與建構）
-> **基準版本**：已核對 `waterfall/SRS.md` v0.1（FR-01～FR-49、NFR-01～NFR-13）
+> **基準版本**：已核對 `waterfall/SRS.md` v1.1（FR-01～FR-49、NFR-01～NFR-13）
 > **核對狀態**：所有需求均已完成來源與 UML 映射；程式 PR 與測試編號待後續階段補齊。
 
 
-## 1. 功能需求追溯（FR-01 ～ FR-49）
+## 1 功能需求追溯
 
-| 需求編號 | 需求摘要 | 來源 | UML 對應 | 程式(PR) | 測試編號 | 對應的敏捷 story(比較用) |
+| 需求編號 | 需求摘要 | 來源 | SDS/UML 對應 | 程式(PR) | 測試編號 | 對應的敏捷 story(比較用) |
 |---|---|---|---|---|---|---|
-| FR-01 | 身分選擇（輸入已建檔學號或選用共用館員身分，無密碼驗證） | SRC-01 | 類別圖：`Student.selectStudentIdentity()`、`LibrarianService.selectLibrarianIdentity()` | | | |
-| FR-02 | 操作權限（學生資料隔離、僅預約者可修改取消、館員管理權限） | SRC-02 | 類別圖：`Student`、`LibrarianService`、`Booking`；循序圖 3.2 | | | |
-| FR-03 | 房間與時段查詢（查看可用討論室、開放時間與指定時段狀況） | SRC-03 | 類別圖：`StudyRoom.searchAvailableRooms()`、`StudyRoom.isActive` | | | |
-| FR-04 | 條件搜尋（依固定設備標籤、容納人數、日期時段篩選） | SRC-04 | 類別圖：`StudyRoom.searchAvailableRooms()`、`equipmentTags`、`capacity` | | | |
-| FR-05 | 房間管理（新增、修改、停用討論室，保護既有有效預約與歷史） | SRC-05 | 類別圖：`StudyRoom.createRoom()`、`updateRoom()`、`deactivateRoom()` | | | |
-| FR-06 | 開放時間管理（設定或修改各房開放時間，不得破壞既有有效預約） | SRC-06 | 類別圖：`RoomOpenSchedule`、`RoomOpenSchedule.updateOpenSchedule()` | | | |
-| FR-07 | 館員查詢預約（依日期、房間或時段查看預約與當日狀態） | SRC-07 | 類別圖：`LibrarianService.queryBookings()`；循序圖 3.3 | | | |
-| FR-08 | 建立預約（指定房間與起訖時間，單人直接成立、多人轉待確認、衝突可候補） | SRC-08 | 類別圖：`Booking.createBooking()`；狀態圖 2.1；循序圖 3.1 | | | |
-| FR-09 | 我的紀錄（查詢本人作為預約者、受邀者、參與者或候補之紀錄） | SRC-09 | 類別圖：`Student.getMyRecords()`、`Booking`、`BookingInvitation`、`WaitlistEntry` | | | |
-| FR-10 | 修改預約（僅預約者可修改已預約之房間或時間，不觸發遞補或重建候補） | SRC-10 | 類別圖：`Booking.modifyBooking()`；狀態圖 2.1 | | | |
-| FR-11 | 取消預約（僅預約者可取消待確認或已預約，已預約取消觸發候補遞補） | SRC-11 | 類別圖：`Booking.cancelBooking()`；狀態圖 2.1；循序圖 3.2 | | | |
-| FR-12 | 整點與時長（起訖須為整點，單次限 1、2、3 或 4 小時） | SRC-12 | 類別圖：`Booking.startTime`、`endTime`、`createBooking()`；循序圖 3.1 | | | |
-| FR-13 | 每日時數（預約者每 Asia/Taipei 日期有效預約上限 8 小時，跨日拆計） | SRC-13 | 類別圖：`Booking.createBooking()`、`modifyBooking()`；循序圖 3.1 | | | |
-| FR-14 | 有效筆數（每位預約者最多同時持有 10 筆有效預約） | SRC-14 | 類別圖：`Booking.createBooking()`；循序圖 3.1 | | | |
-| FR-15 | 房間衝突（同房間有效預約左閉右開區間不可重疊） | SRC-15 | 類別圖：`Booking.createBooking()`；循序圖 3.1 | | | |
-| FR-16 | 停權資格（停權中不可成立或遞補自身預約，可作為他人參與者） | SRC-16 | 類別圖：`SuspensionRecord`、`Booking.createBooking()`；循序圖 3.1 | | | |
-| FR-17 | 時間與房間有效性（開始晚於現在、房間可用且整段位於開放時間內） | SRC-17 | 類別圖：`StudyRoom.isActive`、`RoomOpenSchedule`、`Booking.createBooking()`；循序圖 3.1 | | | |
-| FR-18 | 修改與取消期限（已預約須距開始至少 3 小時；待確認須於開始前取消） | SRC-18 | 類別圖：`Booking.modifyBooking()`、`cancelBooking()`；狀態圖 2.1；循序圖 3.2 | | | |
-| FR-19 | 額度與占用定義（僅未結束之已預約／已報到占房間與額度） | SRC-19 | 類別圖：`Booking`、`BookingStatus`；狀態圖 2.1；循序圖 3.1、3.2 | | | |
-| FR-20 | 預約狀態（限待確認、已預約、已報到、已取消、已完成、未到場六種，候補另管） | SRC-20 | 類別圖：`BookingStatus`、`statusUpdatedAt`、`statusReason`；狀態圖 2.1 | | | |
-| FR-21 | 發送邀請（以學號或 Email 邀請已建檔學生，不重複且不可邀自己） | SRC-21 | 類別圖：`Booking.createBooking()`、`BookingInvitation`；循序圖 3.1 | | | |
-| FR-22 | 待確認階段（全員接受前為待確認、不占房與額度，到期未全員確認則取消） | SRC-22 | 類別圖：`BookingStatus.PENDING_CONFIRMATION`、`BookingInvitation`；狀態圖 2.1；循序圖 3.1 | | | |
-| FR-23 | 接受與成立（全員接受後重驗規則，可預約則成立、僅房間衝突且同意候補則轉候補） | SRC-23 | 類別圖：`BookingInvitation.acceptInvitation()`；狀態圖 2.1；循序圖 3.1 | | | |
-| FR-24 | 拒絕與取消（任一受邀者拒絕即整筆取消並結束未回覆邀請） | SRC-24 | 類別圖：`BookingInvitation.rejectInvitation()`；狀態圖 2.1；循序圖 3.1 | | | |
-| FR-25 | 人數與容量（預約者加受邀者不得超過房間正整數容量） | SRC-25 | 類別圖：`StudyRoom.capacity`、`Booking.createBooking()`、`acceptInvitation()`；循序圖 3.1 | | | |
-| FR-26 | 候補申請（與有效預約實際重疊時可申請候補，不占房間與額度） | SRC-26 | 類別圖：`WaitlistEntry.createWaitlist()`；狀態圖 2.2；循序圖 3.1 | | | |
-| FR-27 | 多人候補（全員接受後遇房間衝突轉入候補，保留已接受參與者名單） | SRC-27 | 類別圖：`Booking.agreeToWaitlist`、`WaitlistEntry.participantIds`；狀態圖 2.1、2.2；循序圖 3.1 | | | |
-| FR-28 | 名單與順序（每房共用候補名單、依加入時間排序，同人同房同時段不重複） | SRC-28 | 類別圖：`WaitlistEntry.roomId`、`createdAt`；循序圖 3.2 | | | |
-| FR-29 | 候補退出（候補預約者於遞補前可主動退出並保留歷史） | SRC-29 | 類別圖：`WaitlistEntry.withdrawWaitlist()`；狀態圖 2.2 | | | |
-| FR-30 | 取消觸發遞補（同房已預約整筆取消時，依序檢查完整時段空閒與規則進行遞補） | SRC-30 | 類別圖：`WaitlistEntry.processRoomWaitlistOnCancel()`；狀態圖 2.2；循序圖 3.2 | | | |
-| FR-31 | 遞補失敗與結案（暫時不符跳過保留候補中；過期、退出、成功分別結案） | SRC-31 | 類別圖：`WaitlistEntry.status`、`lastSkipReason`、`expireIfPastStart()`；狀態圖 2.2；循序圖 3.2 | | | |
-| FR-32 | 報到（開始起至 +10 分鐘含，館員確認預約者本人辦理一次報到） | SRC-32 | 類別圖：`Booking.checkIn()`、`checkedInAt`；狀態圖 2.1；循序圖 3.3 | | | |
-| FR-33 | 未到場（逾開始 +10 分鐘未報到，於相關事件觸發時標為未到場並記點） | SRC-33 | 類別圖：`Booking.markNoShow()`、`BookingStatus.NO_SHOW`；狀態圖 2.1；循序圖 3.3 | | | |
-| FR-34 | 完成使用（館員提前結束或到期由關聯事件觸發完成，並關閉設備） | SRC-34 | 類別圖：`Booking.completeUsage()`、`BookingStatus.COMPLETED`；狀態圖 2.1；循序圖 3.3 | | | |
-| FR-35 | 我的點數（學生查看目前有效點數與停權狀態、結束時間） | SRC-35 | 類別圖：`Student.currentPoints`、`getMyPointsAndSuspension()` | | | |
-| FR-36 | 館員違規處理（館員以整數手動加減點並記錄原因，減點採 FIFO） | SRC-36 | 類別圖：`LibrarianService.adjustStudentPoints()`、`PointAdjustmentLog`、`PenaltyPointItem` | | | |
-| FR-37 | 未到場記點（每筆未到場僅對預約者加 1 點，記錄實際處理時間） | SRC-37 | 類別圖：`PenaltyPointItem`、`Booking.markNoShow()`；循序圖 3.3 | | | |
-| FR-38 | 停權啟動（新增點數達 3 點以上且未停權時啟動 7 天停權） | SRC-38 | 類別圖：`SuspensionRecord`、`evaluateAndUpdateSuspension()`；循序圖 3.3 | | | |
-| FR-39 | 停權更新／解除（停權中加點延長取較晚者；手動減至 <3 提前解禁） | SRC-39 | 類別圖：`SuspensionRecord.endAt`、`evaluateAndUpdateSuspension()`；循序圖 3.1、3.3 | | | |
-| FR-40 | 點數自動恢復（每滿至少 7 天自動抵銷最早未抵銷之 1 點） | SRC-40 | 類別圖：`Student.lastAutoDecayAt`、`PenaltyPointItem.applyFifoDecayOrDeduct()`；循序圖 3.1、3.2 | | | |
-| FR-41 | 事件通知（為指定業務事件建立對應收件人之通知紀錄） | SRC-41 | 類別圖：`NotificationRecord`；循序圖 3.1、3.2、3.3 | | | |
-| FR-42 | 開始／結束提醒（館員查詢相關預約時產生 <=30min 開始與 <=10min 結束提醒寄予預約者） | SRC-42 | 類別圖：`LibrarianService.queryBookings()`、`NotificationRecord`；循序圖 3.3 | | | |
-| FR-43 | 模擬寄送與重試（透過 Mock Mail Adapter 記錄待寄送／成功／失敗與館員重試） | SRC-43 | 類別圖：`NotificationRecord.sendViaMockAdapter()`、`LibrarianService.retryNotifications()`；循序圖 3.1～3.3 | | | |
-| FR-44 | 通知去重（同一業務事件＋通知類型＋收件者不重複建立或寄送） | SRC-44 | 類別圖：`NotificationRecord.businessEventKey`、`sendViaMockAdapter()`；循序圖 3.1、3.3 | | | |
-| FR-45 | 虛擬設備介面（獨立呈現各房間設備狀態、控制動作與結果） | SRC-45 | 類別圖：`VirtualDevice`；循序圖 3.3 | | | |
-| FR-46 | 啟用控制（僅已報到預約之預約者於有效期間可要求啟用虛擬設備） | SRC-46 | 類別圖：`VirtualDevice.activateByRequester()`；狀態圖 2.1；循序圖 3.3 | | | |
-| FR-47 | 結束關閉（預約完成或未到場時自動將虛擬設備設為關閉並記錄原因時間） | SRC-47 | 類別圖：`VirtualDevice.deactivateOnEndOrNoShow()`；狀態圖 2.1；循序圖 3.3 | | | |
-| FR-48 | 關聯事件觸發（無背景排程，僅於業務關聯查詢或操作時更新該範圍到期狀態與提醒） | SRC-48 | 類別圖：各查詢與操作方法；循序圖 3.1、3.2、3.3 之關聯事件處理區塊 | | | |
-| FR-49 | 館員稽核（保留館員成功之房間、時間、報到、點數、提前結束、通知重試操作紀錄） | SRC-49 | 類別圖：`LibrarianAuditLog`、`LibrarianService`；循序圖 3.3 | | | |
+| FR-01 | 帳密登入、登出、切換帳號 | SRC-01 | SDS 5.1；`class-diagram-v3.mmd` IdentityService／UserAccount；`sequence-login.mmd` | 待實作 | AUTH-01～04 | 待補 |
+| FR-02 | Session、角色、擁有者權限與資料隔離 | SRC-02 | SDS 5.1、6；`class-diagram-v3.mmd` IdentityService；`sequence-login.mmd` | 待實作 | AUTH-05～08 | 待補 |
+| FR-03 | 房間、開放時間與指定時段查詢 | SRC-03 | SDS 2.3；v3 RoomService／StudyRoom／RoomOpenSchedule | 待實作 | 待補 | 待補 |
+| FR-04 | 依設備、容量、日期及時段搜尋 | SRC-04 | SDS 2.3；v3 RoomService／AvailabilityPolicy | 待實作 | 待補 | 待補 |
+| FR-05 | 新增、修改、停用房間並保護有效預約 | SRC-05 | SDS 2.3、4.3；v3 RoomService／StudyRoom | 待實作 | 待補 | 待補 |
+| FR-06 | 開放時間管理且不破壞有效預約 | SRC-06 | SDS 2.3；v3 RoomService／RoomOpenSchedule／CampusTime | 待實作 | 待補 | 待補 |
+| FR-07 | 館員依條件查詢預約 | SRC-07 | SDS 5.7～5.8；v3 LibrarianService／StateReconciler | 待實作 | 待補 | 待補 |
+| FR-08 | 單人／多人建立預約及衝突候補 | SRC-08 | SDS 5.2～5.4；`sequence-booking.mmd` | 待實作 | BK-01 | 待補 |
+| FR-09 | 已驗證學生查詢自己的各類紀錄 | SRC-09 | SDS 5.1、6；v3 IdentityService／Booking／Invitation／Waitlist | 待實作 | AUTH-07 | 待補 |
+| FR-10 | 預約者修改房間與時間，排除原預約 | SRC-10 | SDS 5.2；v3 BookingService.modify／AvailabilityPolicy.excludeBookingId | 待實作 | BK-02～03 | 待補 |
+| FR-11 | 預約者取消並依狀態觸發通知／遞補 | SRC-11 | SDS 5.2、5.4；`sequence-cancel-waitlist.mmd` | 待實作 | BK-04、WL-01 | 待補 |
+| FR-12 | 整點且每次 1～4 小時 | SRC-12 | SDS D5、5.2；v3 TimeSlot | 待實作 | 待補 | 待補 |
+| FR-13 | 預約者每日 8 小時，參與者不計 | SRC-13 | SDS D5、5.2；v3 AvailabilityPolicy／BookingParticipant | 待實作 | BK-05 | 待補 |
+| FR-14 | 預約者最多 10 筆有效預約 | SRC-14 | SDS D5、5.2；v3 AvailabilityPolicy | 待實作 | BK-05 | 待補 |
+| FR-15 | 同房有效預約不可重疊 | SRC-15 | SDS 4.3、5.2；v3 TimeSlot／AvailabilityPolicy | 待實作 | BK-06 | 待補 |
+| FR-16 | 停權只限制預約者成立／遞補 | SRC-16 | SDS 5.2、5.5；v3 AvailabilityPolicy／PenaltyService | 待實作 | BK-05 | 待補 |
+| FR-17 | 未來、房間啟用且位於開放時間 | SRC-17 | SDS D5、5.2；v3 CampusTime／RoomOpenSchedule | 待實作 | 待補 | 待補 |
+| FR-18 | 修改／取消期限 3 小時 | SRC-18 | SDS 5.2；`sequence-cancel-waitlist.mmd` | 待實作 | BK-02、BK-04 | 待補 |
+| FR-19 | 僅已預約／已報到占房與額度 | SRC-19 | SDS 5.2、9；`state-booking.mmd` | 待實作 | BK-07 | 待補 |
+| FR-20 | 預約六種狀態及時間／原因 | SRC-20 | SDS 4.2；v3 Booking／BookingStatus；`state-booking.mmd` | 待實作 | 待補 | 待補 |
+| FR-21 | 依學號／Email 邀請且保存候補意向 | SRC-21 | SDS 4.2、5.3；v3 Booking.agreeToWaitlist／InvitationService／Student | 待實作 | INV-01 | 待補 |
+| FR-22 | 待確認不占房與額度且到開始時逾期 | SRC-22 | SDS 5.3、5.7、9；`sequence-booking.mmd`、`state-booking.mmd` | 待實作 | BK-07、INV-02 | 待補 |
+| FR-23 | 全員接受後透過 BookingCommands 共用介面成立或候補 | SRC-23 | SDS 5.2～5.3；v3 InvitationService→BookingCommands.createFromAcceptedInvitation；`sequence-booking.mmd` | 待實作 | INV-01～02 | 待補 |
+| FR-24 | 任一拒絕則結束邀請並取消整筆申請 | SRC-24 | SDS 5.3；v3 BookingInvitation；`state-booking.mmd` | 待實作 | INV-03 | 待補 |
+| FR-25 | 預約者加受邀者不得超過容量 | SRC-25 | SDS 5.2～5.3；v3 AvailabilityPolicy | 待實作 | 待補 | 待補 |
+| FR-26 | 與有效預約衝突時可候補 | SRC-26 | SDS 5.4；v3 WaitlistService／WaitlistEntry | 待實作 | 待補 | 待補 |
+| FR-27 | 多人全員接受後才能轉候補 | SRC-27 | SDS 5.3～5.4；`sequence-booking.mmd` | 待實作 | INV-01 | 待補 |
+| FR-28 | 每房共用候補，依 joinedAt 排序 | SRC-28 | SDS 4.2、5.4；v3 WaitlistEntry.joinedAt | 待實作 | WL-01 | 待補 |
+| FR-29 | 候補預約者可退出並保留歷史 | SRC-29 | SDS 5.4；v3 WaitlistService.withdraw；`state-waitlist.mmd` | 待實作 | 待補 | 待補 |
+| FR-30 | 正式取消後逐筆檢查同房全部候補 | SRC-30 | SDS 5.4；v3 promoteForRoom；`sequence-cancel-waitlist.mmd` | 待實作 | WL-01 | 待補 |
+| FR-31 | 跳過暫時失敗，過期／退出／成功結案 | SRC-31 | SDS 5.4；v3 lastSkipReason／statusChangedAt；`state-waitlist.mmd` | 待實作 | WL-02 | 待補 |
+| FR-32 | 館員於開始至 +10 分鐘報到 | SRC-32 | SDS 5.8；`sequence-checkin-noshow.mmd` | 待實作 | 待補 | 待補 |
+| FR-33 | 超過 +10 分鐘未報到且只處理一次 | SRC-33 | SDS D3、5.7；v3 StateReconciler；`sequence-checkin-noshow.mmd` | 待實作 | REC-01 | 待補 |
+| FR-34 | 到期或館員提前結束並關設備 | SRC-34 | SDS 5.7～5.8；v3 BookingService／DeviceGateway | 待實作 | 待補 | 待補 |
+| FR-35 | 學生查詢點數與停權 | SRC-35 | SDS D4、5.5；v3 PenaltyService | 待實作 | 待補 | 待補 |
+| FR-36 | 館員整數調整、原因與 FIFO | SRC-36 | SDS D4、5.5；v3 LibrarianService→PenaltyService | 待實作 | 待補 | 待補 |
+| FR-37 | 未到場只對預約者記一點 | SRC-37 | SDS 5.5；v3 PenaltyPointItem.sourceBookingId；`sequence-checkin-noshow.mmd` | 待實作 | REC-01 | 待補 |
+| FR-38 | 只有新增點數達 3 點才啟動 7 天停權 | SRC-38 | SDS 5.5；v3 PenaltyService.addPoint／SuspensionRecord | 待實作 | PEN-02 | 待補 |
+| FR-39 | 停權延長、手動提前解禁、自然到期及自動恢復差異 | SRC-39 | SDS 4.2、5.5；v3 SuspensionRecord.endReason | 待實作 | PEN-03～04 | 待補 |
+| FR-40 | 每 7 天 FIFO 恢復、重設基準並可補算多週期 | SRC-40 | SDS D4、4.2、5.5；v3 PointRecoveryState.lastAutoRecoveryAt | 待實作 | PEN-01、PEN-04 | 待補 |
+| FR-41 | 指定事件與收件者通知 | SRC-41 | SDS 5.6；v3 NotificationService／NotificationRecord | 待實作 | 待補 | 待補 |
+| FR-42 | 開始／結束提醒只給預約者 | SRC-42 | SDS 5.6～5.7；v3 StateReconciler→NotificationService | 待實作 | 待補 | 待補 |
+| FR-43 | Mock 寄送、失敗與原紀錄重試 | SRC-43 | SDS D2、5.6；v3 MailTransport／MockMailTransport | 待實作 | 待補 | 待補 |
+| FR-44 | 事件＋類型＋收件者去重 | SRC-44 | SDS 4.2、5.6；v3 NotificationRecord 三欄唯一 | 待實作 | NOT-01 | 待補 |
+| FR-45 | 獨立可觀察虛擬設備介面 | SRC-45 | SDS D2、5.8；v3 DeviceGateway／VirtualDeviceGateway | 待實作 | 待補 | 待補 |
+| FR-46 | 僅已報到預約者在有效期間啟用 | SRC-46 | SDS 5.8；v3 BookingService.activateDevices；`sequence-checkin-noshow.mmd` | 待實作 | 待補 | 待補 |
+| FR-47 | 完成／未到場關閉設備且防重 | SRC-47 | SDS 5.7～5.8；v3 StateReconciler／DeviceGateway | 待實作 | 待補 | 待補 |
+| FR-48 | 關聯範圍補算且可重複執行，包含待確認逾期 | SRC-48 | SDS D3、5.7；v3 StateReconciler；三份業務循序圖 | 待實作 | INV-02、REC-01～03 | 待補 |
+| FR-49 | 共用館員帳號成功操作稽核 | SRC-49 | SDS 4.2、5.8；v3 LibrarianAuditLog | 待實作 | AUTH-08 | 待補 |
 
-## 2. 非功能需求追溯（NFR-01 ～ NFR-13）
+## 2 非功能需求追溯
 
-| 需求編號 | 需求摘要 | 來源 | UML 對應 | 程式(PR) | 測試編號 | 對應的敏捷 story(比較用) |
+| 需求 | 摘要 | 來源 | SDS／UML 對應 | 程式 PR | 測試 | 敏捷 Story |
 |---|---|---|---|---|---|---|
-| NFR-01 | 資料存取控制（依學生身分限制私人資料存取，服務端拒絕未授權操作） | SRC-01, SRC-02, assumptions | 類別圖：`Student`、`Booking` 操作權限檢查；循序圖 3.2 | | | |
-| NFR-02 | 重要業務資料持久保存（狀態與紀錄存於獨立 PostgreSQL 資料庫，歷史不隨停用刪除） | SRC-05, SRC-51, assumptions | 類別圖：所有持久化實體類別（對應 Prisma Schema） | | | |
-| NFR-03 | 基本資料量驗證門檻（支援 100 學生、20 房間、5,000 筆預約紀錄之正確操作） | new | 類別圖：資料庫實體關聯與索引設計 | | | |
-| NFR-04 | 跨裝置主要流程（支援手機與電腦瀏覽器完成主要操作） | SRC-50 | 循序圖 3.1～3.3 前端介面（Next.js + Tailwind CSS） | | | |
-| NFR-05 | 瀏覽器與版面驗收基準（360px 與 1280px 視窗寬度無阻礙操作之水平溢出） | new | 循序圖 3.1～3.3 前端介面設計 | | | |
-| NFR-06 | 操作一致性與失敗處理（核心業務無半筆交易，Mock Mail 失敗不回退核心交易） | SRC-43, SRC-52 | 類別圖：`NotificationRecord.sendViaMockAdapter()`；循序圖 3.1～3.3 | | | |
-| NFR-07 | 穩定性驗證門檻（連續 30 分鐘每分鐘抽查至少 29 次成功） | new | 系統部署與資料庫連線架構 | | | |
-| NFR-08 | 平行操作基本承載（10 人同時查詢或同房同時段競爭時最多一筆成功） | new, SRC-15, SRC-52 | 類別圖：`Booking.createBooking()`；循序圖 3.1 | | | |
-| NFR-09 | 基本互動回應時間（查詢 P95 <= 5 秒，核心寫入 P95 <= 8 秒） | new | 類別圖与循序圖 3.1～3.3 僅針對關聯範圍更新（FR-48） | | | |
-| NFR-10 | 可重建、審查與部署（提供 README，通過 TypeScript 與 Next.js 建置並部署至 Vercel） | new, assumptions | 整體專案結構（`waterfall/app/`） | | | |
-| NFR-11 | 核心任務可完成性（未參與開發者 5 分鐘內完成查房預約與館員報到） | new, SRC-52 | 循序圖 3.1、3.3 使用者介面互動流程 | | | |
-| NFR-12 | 管理操作可追查（保留館員各類成功管理操作之時間、類型與目標） | SRC-49, FR-49 | 類別圖：`LibrarianAuditLog`；循序圖 3.3 | | | |
-| NFR-13 | 關聯更新與重複觸發一致性（重複查詢或操作不造成重複記點、狀態遷移或重複通知） | SRC-44, SRC-48, FR-48 | 類別圖：`NotificationRecord.businessEventKey`；循序圖 3.1～3.3 | | | |
+| NFR-01 | 帳密雜湊、Session、CSRF、角色／擁有者及秘密管理 | SRC-01、02、assumptions | SDS 5.1、6；`sequence-login.mmd` | 待實作 | AUTH-01～10 | 待補 |
+| NFR-02 | 重要業務資料保存於獨立 PostgreSQL | SRC-05、51、assumptions | SDS 4、7；v3 持久化實體 | 待實作 | 待補 | 待補 |
+| NFR-03 | 50 名學生、10 間房、累積 1,000 筆預約 | SRC-53、assumptions | SDS 4.3、7 | 待實作 | NFR-03 | 待補 |
+| NFR-04 | 手機與電腦瀏覽器完成主要流程 | SRC-50 | SDS 2.1；`architecture.mmd` Client | 待實作 | NFR-04 | 待補 |
+| NFR-05 | 登入及介面操作可理解且控制項可用 | SRC-50、56 | SDS 5.1、6；`sequence-login.mmd` 與業務循序圖 | 待實作 | AUTH-01～04、NFR-05 | 待補 |
+| NFR-06 | 核心交易無半筆；Mail 失敗不回退 | SRC-43、52 | SDS 4.3、D2 | 待實作 | 待補 | 待補 |
+| NFR-07 | 100 筆操作中非預期錯誤不超過 1 筆 | SRC-53、54 | SDS 7、9 | 待實作 | NFR-07 | 待補 |
+| NFR-08 | 同房同時段平行競爭最多一筆成功 | SRC-15、52 | SDS 4.3；v3 AvailabilityPolicy | 待實作 | NFR-08 | 待補 |
+| NFR-09 | 查詢 P95 ≤5 秒、核心寫入 P95 ≤8 秒 | SRC-53、55 | SDS 4.3、7 | 待實作 | NFR-09 | 待補 |
+| NFR-10 | Python／Flask 可部署至獨立 Vercel，連獨立 Neon | assumptions | SDS 2.1、7；`architecture.mmd` | 待實作 | NFR-10 | 待補 |
+| NFR-11 | 測試前記錄驗收時限，再量測兩項核心任務 | SRC-52、56 | SDS 9；業務循序圖 | 待實作 | NFR-11 | 待補 |
+| NFR-12 | 共用館員帳號操作可追查但不宣稱個人歸屬 | SRC-49、FR-49 | SDS 4.2、5.8；v3 LibrarianAuditLog | 待實作 | AUTH-08 | 待補 |
+| NFR-13 | 重複觸發不重複記點、轉換或通知 | SRC-44、48、FR-48 | SDS D3、5.6～5.7；v3 StateReconciler／NotificationRecord | 待實作 | NOT-01、REC-01～03 | 待補 |
