@@ -13,7 +13,7 @@
             <p class="{{ category }}" role="status">{{ message }}</p>
             {% endfor %}
             <p>開始至開始後 10 分鐘內，請核對預約者本人身分後辦理報到。</p>
-            <form class="opening-form" action="{{ url_for('admin_reservations') }}" method="get">
+            <form class="opening-form date-time-grid" action="{{ url_for('admin_reservations') }}" method="get">
                 <label>日期 <input type="date" name="date" value="{{ filters.date }}" required></label>
                 <label>討論室
                     <select name="room">
@@ -23,8 +23,8 @@
                         {% endfor %}
                     </select>
                 </label>
-                <label>開始時間 <input type="time" name="start_time" value="{{ filters.start_time }}"></label>
-                <label>結束時間 <input type="time" name="end_time" value="{{ filters.end_time }}"></label>
+                <label class="time-field">開始時間 <input type="time" name="start_time" value="{{ filters.start_time }}"></label>
+                <label class="time-field">結束時間 <input type="time" name="end_time" value="{{ filters.end_time }}"></label>
                 <label>查詢範圍
                     <select name="mode">
                         <option value="all">全部預約</option>
@@ -119,7 +119,7 @@
         <section class="panel desk">
             <h2>設定單日開放時段</h2>
             <p>單日設定優先於每週規則，包含先前已排定的日期。其他日期不受影響。</p>
-            <form class="opening-form" method="post" action="{{ url_for('update_room_opening_hours') }}">
+            <form class="opening-form date-time-grid" method="post" action="{{ url_for('update_room_opening_hours') }}">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                 <label>討論室
                     <select name="name" required>
@@ -129,8 +129,8 @@
                     </select>
                 </label>
                 <label>日期 <input type="date" name="date" required></label>
-                <label>開始時間 <input type="time" name="start_time" step="3600" required></label>
-                <label>結束時間 <input type="time" name="end_time" step="3600" required></label>
+                <label class="time-field">開始時間 <input type="time" name="start_time" step="3600" required></label>
+                <label class="time-field">結束時間 <input type="time" name="end_time" step="3600" required></label>
                 <button type="submit">儲存時段</button>
             </form>
             {% else %}

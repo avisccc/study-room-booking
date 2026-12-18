@@ -1,13 +1,13 @@
 {% set names = '一二三四五六日' %}
 <h2>每週固定開放時段</h2>
 <p>從今天起每週重複，可複選星期。同一間討論室每天一段，重新儲存會替換所選星期的設定。</p>
-<form class="opening-form" method="post" action="{{ url_for('update_weekly') }}">
+<form class="opening-form date-time-grid" method="post" action="{{ url_for('update_weekly') }}">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <label>討論室<select name="name" required>
         {% for room in rooms %}<option value="{{ room.room }}">{{ room.room }}{{ '（停用）' if not room.active }}</option>{% endfor %}
     </select></label>
-    <label>開始時間<input type="time" name="start_time" step="3600" required></label>
-    <label>結束時間<input type="time" name="end_time" step="3600" required></label>
+    <label class="time-field">開始時間<input type="time" name="start_time" step="3600" required></label>
+    <label class="time-field">結束時間<input type="time" name="end_time" step="3600" required></label>
     <fieldset class="weekdays">
         <legend>每週重複</legend>
         {% for day in names %}
