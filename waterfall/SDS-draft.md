@@ -1,4 +1,6 @@
-# 討論室預約系統 — 軟體設計規格書（SDS）草稿
+# 討論室預約系統 — 軟體設計規格書（SDS）舊版草稿
+
+> **歷史文件，停止維護。** 本草稿保留 HW5 當時的 Next.js／Prisma 與無密碼身分選擇設計，不代表現行實作基準。現行 SDS 請見 [`SDS.md`](./SDS.md) v1.1；HW5 正式成果仍以 `HW5_SDS.docx`／`HW5_SDS.pdf` 為準。
 
 > 草稿，章節編號對齊老師的模板（software-design-specification-template-2024）。第 7 步會搬進 Word 模板並匯出 PDF。
 > Repo：https://github.com/avisccc/study-room-booking （圖檔原始碼在 `waterfall/uml/*.mmd`）

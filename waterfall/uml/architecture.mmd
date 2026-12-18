@@ -1,39 +1,56 @@
 flowchart TB
-    subgraph Client["使用者端（瀏覽器）"]
-        SUI["學生頁面<br/>查詢房間・預約・邀請・候補・我的紀錄"]
-        LUI["館員頁面<br/>房間/開放時間管理・報到・點數・通知重試"]
+    subgraph Client["使用者端（手機／電腦瀏覽器）"]
+        LoginUI["登入頁面"]
+        StudentUI["學生頁面<br/>查詢・預約・邀請・候補・紀錄"]
+        LibrarianUI["館員頁面<br/>房間・報到・點數・通知・稽核"]
     end
 
-    subgraph Next["Next.js 應用程式（部署於 Vercel）"]
-        direction TB
-        API["API 層<br/>Route Handlers /api/*<br/>身分檢查・輸入驗證・回傳錯誤原因"]
-        subgraph Svc["服務層（業務規則）"]
-            BS["BookingService<br/>預約・修改・取消・報到・未到場"]
-            IS["InvitationService<br/>多人邀請"]
-            WS["WaitlistService<br/>候補・自動遞補"]
-            RS["RoomService<br/>房間・開放時間・查詢"]
-            PS["PenaltyService<br/>記點・自動恢復・停權"]
-            LS["LibrarianService<br/>館員操作＋稽核紀錄"]
+    subgraph FlaskApp["Python／Flask 應用程式（Vercel）"]
+        Web["Flask Page／API 層<br/>Session・CSRF・輸入驗證・錯誤轉換"]
+        Identity["IdentityService<br/>帳密驗證・登出・角色與擁有者"]
+        Reconciler["StateReconciler<br/>關聯範圍補算・冪等處理"]
+
+        subgraph Services["應用服務層"]
+            Room["RoomService"]
+            Booking["BookingService"]
+            Invitation["InvitationService"]
+            Waitlist["WaitlistService"]
+            Penalty["PenaltyService"]
+            Librarian["LibrarianService"]
+            Notification["NotificationService"]
         end
-        subgraph Port["對外介面（Adapter）"]
-            NS["NotificationSender<br/>MockMailAdapter"]
-            DC["DeviceController<br/>VirtualDeviceAdapter"]
+
+        subgraph Rules["Policy／Value Object"]
+            Availability["AvailabilityPolicy"]
+            TimeSlot["TimeSlot"]
+            Clock["Clock／CampusTime<br/>Asia/Taipei"]
         end
-        Repo["資料存取層<br/>Prisma Client"]
+
+        subgraph Ports["Port／Adapter"]
+            MailPort["MailTransport"]
+            MockMail["MockMailTransport"]
+            DevicePort["DeviceGateway"]
+            VirtualDevice["VirtualDeviceGateway"]
+        end
+
+        Data["Python 資料存取層<br/>交易・參數化查詢<br/>驅動／ORM 待骨架階段決定"]
     end
 
-    DB[("PostgreSQL<br/>Neon 免費方案")]
+    DB[("PostgreSQL<br/>Neon（瀑布組獨立）")]
+    Env["Vercel 環境設定<br/>DB 連線・Session 金鑰・初始帳號秘密"]
 
-    SUI --> API
-    LUI --> API
-    API --> BS & IS & WS & RS & PS & LS
-    BS --> WS
-    BS --> PS
-    BS --> NS
-    BS --> DC
-    IS --> NS
-    WS --> NS
-    BS & IS & WS & RS & PS & LS --> Repo
-    NS --> Repo
-    DC --> Repo
-    Repo --> DB
+    LoginUI & StudentUI & LibrarianUI --> Web
+    Web --> Identity
+    Web --> Room & Booking & Invitation & Waitlist & Penalty & Librarian & Notification
+    Booking & Invitation & Waitlist & Room --> Availability
+    Availability --> TimeSlot & Clock & Penalty
+    Web --> Reconciler
+    Reconciler --> Booking & Waitlist & Penalty & Notification & Clock
+    Booking --> DevicePort & Notification
+    Librarian --> Penalty & Notification
+    Notification --> MailPort
+    MockMail -. implements .-> MailPort
+    VirtualDevice -. implements .-> DevicePort
+    Identity & Room & Booking & Invitation & Waitlist & Penalty & Librarian & Notification & Reconciler --> Data
+    Data --> DB
+    Env --> FlaskApp

@@ -1,39 +1,47 @@
 sequenceDiagram
     autonumber
-    actor 預約者
-    participant 前端 as 學生前端
-    participant 服務端 as 預約核心服務
-    participant DB as 資料庫(Prisma)
-    participant Mail as MockMail
+    actor Requester as 預約者
+    participant Web as Flask 學生頁面／API
+    participant Identity as IdentityService
+    participant Booking as BookingService
+    participant Waitlist as WaitlistService
+    participant Policy as AvailabilityPolicy
+    participant DB as PostgreSQL
+    participant Notify as NotificationService
 
-    預約者->>前端: 點擊「取消預約」
-    前端->>服務端: cancelBooking(bookingId)
+    Requester->>Web: 取消 bookingId
+    Web->>Identity: requireStudentOwner(session, requesterId)
+    Web->>Booking: cancel(bookingId, requesterId)
 
-    alt 非本人 或 已預約距開始 < 3hr
-        服務端-->>前端: 拒絕取消 [FR-11, 18]
-    else 待確認於開始前取消
-        服務端->>DB: 更新為已取消，結束邀請 [FR-11]
-        服務端->>Mail: 寄送取消通知 [FR-11, 41]
-        服務端-->>前端: 取消成功
-    else 已預約且距開始 >= 3hr
-        服務端->>DB: 更新 Booking 為已取消 (釋出額度) [FR-11, 19]
-        服務端->>Mail: 寄送取消通知 [FR-41]
-        
-        Note over 服務端,DB: 依 FR-30, 31：同房候補依序逐筆檢核
-        服務端->>DB: 查詢該房「候補中」清單 [FR-28]
-        loop 逐筆檢查候補
-            alt 候補已過開始時間
-                服務端->>DB: 更新候補為已失效 [FR-31]
-                服務端->>Mail: 通知候補失效 [FR-41]
-            else 候補未過期
-                服務端->>DB: 檢核全段時段與預約資格 [FR-30]
-                alt 符合資格且全段空閒
-                    服務端->>DB: 候補轉已遞補，建立新 Booking [FR-30]
-                    服務端->>Mail: 寄送遞補成功通知 [FR-30, 41]
-                else 仍衝突或資格不符
-                    服務端->>DB: 維持候補中，記錄跳過原因 [FR-31]
+    alt 非本人或狀態不是 PENDING_CONFIRMATION／BOOKED
+        Booking-->>Web: 拒絕並保留原預約
+    else PENDING_CONFIRMATION 且尚未到開始時間
+        Booking->>DB: 交易設 CANCELLED、結束邀請
+        Booking->>Notify: 通知所有受邀者
+        Booking-->>Web: 取消成功（不觸發遞補）
+    else PENDING_CONFIRMATION 已到開始時間
+        Booking-->>Web: 申請已逾期，不接受取消操作
+    else BOOKED 且距開始少於 3 小時
+        Booking-->>Web: 拒絕並保留原預約
+    else BOOKED 且距開始至少 3 小時
+        Booking->>DB: 交易設 CANCELLED、釋出占用
+        Booking->>Waitlist: promoteForRoom(roomId, transaction)
+        Waitlist->>DB: 依 joinedAt 讀取同房間全部 WAITING
+        loop 同房間逐筆檢查（不限取消時段重疊者）
+            alt 開始時間已到
+                Waitlist->>DB: 設 EXPIRED＋statusChangedAt
+                Waitlist->>Notify: enqueue(失效事件, 相關人)
+            else 尚未過期
+                Waitlist->>Policy: check(完整時段, 預約者, 參與者, null)
+                alt 規則通過且完整時段空閒
+                    Waitlist->>Booking: createFromWaitlist(entry, transaction)
+                    Booking->>DB: 建立 BOOKED；候補設 PROMOTED
+                    Waitlist->>Notify: enqueue(遞補成功事件, 相關人)
+                else 暫時不符合
+                    Waitlist->>DB: 保留 WAITING、記 lastSkipReason
                 end
             end
         end
-        服務端-->>前端: 取消與遞補完成
+        Booking->>Notify: enqueue(取消事件, 預約者與參與者)
+        Booking-->>Web: 取消及本輪遞補完成
     end
