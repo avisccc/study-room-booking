@@ -176,7 +176,12 @@ def deactivate_devices(db, reservation_id, now, reason):
           AND active = 1
     """, (reservation_id,)).fetchall()
 
-    for room, device in rows:
+    for row in rows:
+        if isinstance(row, dict):
+            room = row["room"]
+            device = row["device"]
+        else:
+            room, device = row
         db.execute("""
             UPDATE device_states
             SET active = 0, updated_at = ?
