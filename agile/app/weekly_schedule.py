@@ -6,6 +6,7 @@ from contextlib import closing
 from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 from uuid import uuid4
+from devices import init_devices
 
 
 def local_now():
@@ -238,6 +239,7 @@ def init_schedule(db_path, *, demo=False):
         """)
         init_attendance(connection)
         init_mail(connection)
+        init_devices(connection)
         connection.execute("""
             CREATE TABLE IF NOT EXISTS room_status (
                 room TEXT PRIMARY KEY,

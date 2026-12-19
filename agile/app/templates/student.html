@@ -107,6 +107,18 @@
             cursor: pointer;
         }
         button:hover { background: #eaf2ec; }
+        .device-control-link {
+            display: inline-block;
+            background: #18543f;
+            color: white;
+            padding: 7px 12px;
+            margin: 3px 0;
+            border-radius: 8px;
+            text-decoration: none;
+            white-space: nowrap;
+        }
+        .device-control-link:hover { background: #103e30; }
+
         @media (max-width: 520px) {
             main { margin-top: 20px; }
             th, td { padding: 10px 8px; }
@@ -236,6 +248,19 @@
         @media(max-width:420px){.booking-tabs a{padding:9px 6px;font-size:13px}}
     </style>
     {% include "_student_style.html" %}
+    <style>
+        .records a.device-control-link {
+            background-color: #17634e;
+            color: #ffffff !important;
+            text-decoration: none;
+            font-weight: 600;
+        }
+
+        .records a.device-control-link:hover {
+            background-color: #124b3b;
+            color: #ffffff !important;
+        }
+    </style>
     <title>{{ '我的預約' if my_bookings is defined else '學生首頁' }}</title>
 </head>
 <body>
@@ -285,6 +310,21 @@
                             <td class="time">{{ booking.start_time }}–{{ booking.end_time }}</td>
                             <td><span class="status{% if booking.cancelled_at %} inactive{% elif booking.outcome == "未到場" %} absent{% elif booking.outcome %} finished{% endif %}">{{ '已取消' if booking.cancelled_at else booking.outcome or ('已報到' if booking.checked_at else '已預約') }}</span>{% if booking.penalty %}<small class="penalty-note">當次記點 +{{ booking.penalty }}</small>{% endif %}</td>
                             <td>
+                                {% if booking.checked_at and not booking.cancelled_at
+                                    and not booking.outcome
+                                    and (booking.slot_date ~ 'T' ~ booking.start_time) <= schedule_now
+                                    and schedule_now < (booking.slot_date ~ 'T' ~ booking.end_time) %}
+
+                                <a class="device-control-link"
+                                   href="{{ url_for('control_devices', reservation_id=booking.id) }}">
+                                    控制智慧設備
+                                </a>
+                                {% endif %}
+
+                                <a href="{{ url_for('virtual_devices', reservation_id=booking.id) }}"
+                                   target="_blank" rel="noopener">
+                                    查看設備狀態
+                                </a>
                                 {% if booking.id in editable %}
                                 <a class="edit" href="{{ url_for('my_reservations', edit=booking.id) }}">修改預約</a>
                                 <form action="{{ url_for('cancel_my_reservation') }}" method="post"
