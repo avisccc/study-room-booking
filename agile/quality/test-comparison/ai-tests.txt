@@ -1,0 +1,10 @@
+test_exact_deadline (test_ai_checkin.AICheckInTest.test_exact_deadline) ... ok
+test_exact_start (test_ai_checkin.AICheckInTest.test_exact_start) ... ok
+test_one_second_after_deadline (test_ai_checkin.AICheckInTest.test_one_second_after_deadline) ... ok
+test_one_second_before_start (test_ai_checkin.AICheckInTest.test_one_second_before_start) ... ok
+test_window_crosses_midnight (test_ai_checkin.AICheckInTest.test_window_crosses_midnight) ... ok
+
+----------------------------------------------------------------------
+Ran 5 tests in 0.001s
+
+OK
