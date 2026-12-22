@@ -1,0 +1,7 @@
+[tool.mutmut]
+source_paths = ["weekly_schedule.py"]
+also_copy = ["app.py", "attendance.py", "database.py", "db_backend.py", "migrate_booking.py", "notifications.py", "penalties.py", "templates/"]
+pytest_add_cli_args_test_selection = ["tests"]
+use_git_change_detection = false
+[tool.pytest.ini_options]
+pythonpath = [".", "tests"]

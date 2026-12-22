@@ -1,0 +1,42 @@
+Command: python -m mutmut run --max-children 6
+Exit code: 0
+
+⠋ Generating mutants
+    done in 5605ms (1 files mutated, 0 ignored, 0 unmodified)
+⠙ Running stats
+⠹ Running stats
+⠸ Running stats
+⠼ Running stats
+⠴ Running stats
+⠦ Running stats
+⠧ Running stats
+⠇ Running stats
+⠏ Running stats
+⠋ Running stats
+    done
+⠙ Running clean tests
+⠹ Running clean tests
+⠸ Running clean tests
+⠼ Running clean tests
+⠴ Running clean tests
+⠦ Running clean tests
+⠧ Running clean tests
+⠇ Running clean tests
+⠏ Running clean tests
+    done
+⠋ Running forced fail test
+    done
+Running mutation testing
+⠙ 0/1024  🎉 0 🫥 0  ⏰ 0  🤔 0  🙁 0  🔇 0  🧙 0
+⠹ 1/1024  🎉 1 🫥 0  ⏰ 0  🤔 0  🙁 0  🔇 0  🧙 0
+⠸ 7/1024  🎉 6 🫥 0  ⏰ 0  🤔 0  🙁 1  🔇 0  🧙 0
+⠼ 11/1024  🎉 10 🫥 0  ⏰ 0  🤔 0  🙁 1  🔇 0  🧙 0
+... progress omitted (all individual results are preserved in mutation-results.txt) ...
+⠇ 1005/1024  🎉 776 🫥 0  ⏰ 2  🤔 0  🙁 227  🔇 0  🧙 0
+⠏ 1007/1024  🎉 778 🫥 0  ⏰ 2  🤔 0  🙁 227  🔇 0  🧙 0
+⠋ 1008/1024  🎉 779 🫥 0  ⏰ 2  🤔 0  🙁 227  🔇 0  🧙 0
+⠙ 1011/1024  🎉 779 🫥 0  ⏰ 2  🤔 0  🙁 230  🔇 0  🧙 0
+⠹ 1012/1024  🎉 780 🫥 0  ⏰ 2  🤔 0  🙁 230  🔇 0  🧙 0
+⠸ 1016/1024  🎉 784 🫥 0  ⏰ 2  🤔 0  🙁 230  🔇 0  🧙 0
+⠼ 1024/1024  🎉 787 🫥 0  ⏰ 2  🤔 0  🙁 235  🔇 0  🧙 0
+21.97 mutations/second
