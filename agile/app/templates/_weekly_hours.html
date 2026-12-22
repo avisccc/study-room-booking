@@ -6,8 +6,18 @@
     <label>討論室<select name="name" required>
         {% for room in rooms %}<option value="{{ room.room }}">{{ room.room }}{{ '（停用）' if not room.active }}</option>{% endfor %}
     </select></label>
-    <label class="time-field">開始時間<input type="time" name="start_time" step="3600" required></label>
-    <label class="time-field">結束時間<input type="time" name="end_time" step="3600" required></label>
+    <label class="time-field">開始時間<select name="start_time" required>
+        <option value="" selected disabled>請選擇開始時間</option>
+        {% for hour in range(0, 23) %}
+        <option value="{{ '%02d:00'|format(hour) }}">{{ '%02d:00'|format(hour) }}</option>
+        {% endfor %}
+    </select></label>
+    <label class="time-field">結束時間<select name="end_time" required>
+        <option value="" selected disabled>請選擇結束時間</option>
+        {% for hour in range(1, 24) %}
+        <option value="{{ '%02d:00'|format(hour) }}">{{ '%02d:00'|format(hour) }}</option>
+        {% endfor %}
+    </select></label>
     <fieldset class="weekdays">
         <legend>每週重複</legend>
         {% for day in names %}

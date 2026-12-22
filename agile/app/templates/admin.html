@@ -129,8 +129,18 @@
                     </select>
                 </label>
                 <label>日期 <input type="date" name="date" required></label>
-                <label class="time-field">開始時間 <input type="time" name="start_time" step="3600" required></label>
-                <label class="time-field">結束時間 <input type="time" name="end_time" step="3600" required></label>
+                <label class="time-field">開始時間<select name="start_time" required>
+                    <option value="" selected disabled>請選擇開始時間</option>
+                    {% for hour in range(0, 23) %}
+                    <option value="{{ '%02d:00'|format(hour) }}">{{ '%02d:00'|format(hour) }}</option>
+                    {% endfor %}
+                </select></label>
+                <label class="time-field">結束時間<select name="end_time" required>
+                    <option value="" selected disabled>請選擇結束時間</option>
+                    {% for hour in range(1, 24) %}
+                    <option value="{{ '%02d:00'|format(hour) }}">{{ '%02d:00'|format(hour) }}</option>
+                    {% endfor %}
+                </select></label>
                 <button type="submit">儲存時段</button>
             </form>
             {% else %}

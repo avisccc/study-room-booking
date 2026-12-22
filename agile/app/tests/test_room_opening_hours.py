@@ -85,6 +85,19 @@ class OpeningHoursTest(unittest.TestCase):
         self.day = day.isoformat()
         self.assertEqual(len(self.openings()), 4)
 
+    def test_opening_hours_forms_offer_only_valid_whole_hours(self):
+        with self.client.session_transaction() as session:
+            session.update(username="staff", role="admin")
+        page = self.client.get("/admin/rooms").text
+        for action in ("/admin/rooms/weekly", "/admin/rooms/opening-hours"):
+            form = re.search(r'<form[^>]*action="' + re.escape(action) + r'"[^>]*>(.*?)</form>', page, re.S)[1]
+            for field, hours in (("start_time", range(23)), ("end_time", range(1, 24))):
+                select = re.search(r'<select name="' + field + r'" required>(.*?)</select>', form, re.S)[1]
+                self.assertIn('<option value="" selected disabled>', select)
+                self.assertEqual(re.findall(r'<option value="(\d\d:\d\d)"', select),
+                                 [f"{hour:02}:00" for hour in hours])
+            self.assertNotIn('type="time"', form)
+
     def test_weekly_admin_form(self):
         with self.client.session_transaction() as session:
             session.update(username="staff", role="admin")
