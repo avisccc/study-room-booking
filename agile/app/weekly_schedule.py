@@ -296,6 +296,27 @@ def reservations_for_student(db_path, username):
         ).fetchall()
 
 
+def _opening_covers_range(connection, room, day, start_time, end_time):
+    """Check whether the room's opening slots cover the requested range."""
+    sql, params = effective_slots([day])
+    openings = connection.execute(
+        sql + """
+        SELECT start_time, end_time FROM openings
+        WHERE room = ? AND slot_date = ? AND start_time < ? AND end_time > ?
+        ORDER BY start_time
+        """,
+        params + (room, day.isoformat(), end_time, start_time),
+    )
+    covered_until = start_time
+    for opening_start, opening_end in openings:
+        if opening_start > covered_until:
+            break
+        covered_until = max(covered_until, opening_end)
+        if covered_until >= end_time:
+            break
+    return covered_until >= end_time
+
+
 def reservation_error(connection, username, target, now, exclude_id=None):
     room, slot_date, start_time, end_time = target
     try:
@@ -320,23 +341,7 @@ def reservation_error(connection, username, target, now, exclude_id=None):
     if inactive:
         return "這間討論室已停用。"
 
-    sql, params = effective_slots([start.date()])
-    openings = connection.execute(
-        sql + """
-        SELECT start_time, end_time FROM openings
-        WHERE room = ? AND slot_date = ? AND start_time < ? AND end_time > ?
-        ORDER BY start_time
-        """,
-        params + (room, slot_date, end_time, start_time),
-    )
-    covered_until = start_time
-    for opening_start, opening_end in openings:
-        if opening_start > covered_until:
-            break
-        covered_until = max(covered_until, opening_end)
-        if covered_until >= end_time:
-            break
-    if covered_until < end_time:
+    if not _opening_covers_range(connection, room, start.date(), start_time, end_time):
         return "整段預約必須落在連續的開放時段內。"
 
     settle(connection, now, """(room=? AND slot_date=? AND start_time<? AND end_time>?)

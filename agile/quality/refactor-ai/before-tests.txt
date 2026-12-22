@@ -1,0 +1,70 @@
+test_admin_filters_by_date_room_and_overlapping_time (test_admin_reservation_query.AdminReservationQueryTest.test_admin_filters_by_date_room_and_overlapping_time) ... ok
+test_rejects_reversed_time_range (test_admin_reservation_query.AdminReservationQueryTest.test_rejects_reversed_time_range) ... ok
+test_student_cannot_read_admin_reservations (test_admin_reservation_query.AdminReservationQueryTest.test_student_cannot_read_admin_reservations) ... ok
+test_other_student_cannot_cancel_reservation (test_cancel_reservation.CancelReservationTest.test_other_student_cannot_cancel_reservation) ... ok
+test_owner_can_cancel_three_hours_before_and_slot_reopens (test_cancel_reservation.CancelReservationTest.test_owner_can_cancel_three_hours_before_and_slot_reopens) ... ok
+test_owner_cannot_cancel_with_less_than_three_hours_left (test_cancel_reservation.CancelReservationTest.test_owner_cannot_cancel_with_less_than_three_hours_left) ... ok
+test_auto_finish_at_end (test_check_in.CheckInTest.test_auto_finish_at_end) ... ok
+test_early_finish_requires_staff_and_check_in (test_check_in.CheckInTest.test_early_finish_requires_staff_and_check_in) ... ok
+test_filtered_availability_releases_only_matching_room (test_check_in.CheckInTest.test_filtered_availability_releases_only_matching_room) ... ok
+test_history_filters_and_links_original_penalty (test_check_in.CheckInTest.test_history_filters_and_links_original_penalty) ... ok
+test_inclusive_deadline_and_duplicate (test_check_in.CheckInTest.test_inclusive_deadline_and_duplicate) ... ok
+test_only_staff_can_confirm_owner_at_start (test_check_in.CheckInTest.test_only_staff_can_confirm_owner_at_start) ... ok
+test_outside_window_and_cancelled (test_check_in.CheckInTest.test_outside_window_and_cancelled) ... ok
+test_scoped_no_show_once (test_check_in.CheckInTest.test_scoped_no_show_once) ... ok
+test_booking_an_available_slot_updates_schedule (test_create_reservation.CreateReservationTest.test_booking_an_available_slot_updates_schedule) ... ok
+test_filter_range_is_not_replaced_by_booking_length (test_create_reservation.CreateReservationTest.test_filter_range_is_not_replaced_by_booking_length) ... ok
+test_retry_from_login_form (test_login_feedback.LoginFeedbackTest.test_retry_from_login_form) ... ok
+test_student_can_only_see_own_reservations (test_my_reservations.MyReservationsTest.test_student_can_only_see_own_reservations) ... ok
+test_booking_visible_only_to_owner (test_notifications.MailTest.test_booking_visible_only_to_owner) ... ok
+test_failure_retry_and_no_resend (test_notifications.MailTest.test_failure_retry_and_no_resend) ... ok
+test_pending_can_be_sent_from_original_record (test_notifications.MailTest.test_pending_can_be_sent_from_original_record) ... ok
+test_read_only_own_delivered_messages (test_notifications.MailTest.test_read_only_own_delivered_messages) ... ok
+test_reminders_scoped_and_unique (test_notifications.MailTest.test_reminders_scoped_and_unique) ... ok
+test_staff_reads_are_independent (test_notifications.MailTest.test_staff_reads_are_independent) ... ok
+test_two_adjustments_are_distinct (test_notifications.MailTest.test_two_adjustments_are_distinct) ... ok
+test_upcoming_does_not_mark_past_absent (test_notifications.MailTest.test_upcoming_does_not_mark_past_absent) ... ok
+test_absence_blocks_booking_once (test_penalties.PenaltiesTest.test_absence_blocks_booking_once) ... ok
+test_admin_form_and_student_privacy (test_penalties.PenaltiesTest.test_admin_form_and_student_privacy) ... ok
+test_automatic_recovery_does_not_lift_early (test_penalties.PenaltiesTest.test_automatic_recovery_does_not_lift_early) ... ok
+test_bad_adjustments (test_penalties.PenaltiesTest.test_bad_adjustments) ... ok
+test_ended_absence_before_booking_without_opening_history (test_penalties.PenaltiesTest.test_ended_absence_before_booking_without_opening_history) ... ok
+test_expiry_does_not_restart_on_query (test_penalties.PenaltiesTest.test_expiry_does_not_restart_on_query) ... ok
+test_extend_and_manual_release (test_penalties.PenaltiesTest.test_extend_and_manual_release) ... ok
+test_fifo_and_catch_up (test_penalties.PenaltiesTest.test_fifo_and_catch_up) ... ok
+test_import_preserves_ids_and_refuses_repeat (test_postgres.PostgresTest.test_import_preserves_ids_and_refuses_repeat) ... skipped 'requires isolated PostgreSQL test server'
+test_login_and_competing_reservations (test_postgres.PostgresTest.test_login_and_competing_reservations) ... skipped 'requires isolated PostgreSQL test server'
+test_choose_a_different_slot_explicitly (test_reschedule_reservation.RescheduleReservationTest.test_choose_a_different_slot_explicitly) ... ok
+test_cross_week_when_original_week_has_no_alternatives (test_reschedule_reservation.RescheduleReservationTest.test_cross_week_when_original_week_has_no_alternatives) ... ok
+test_move_to_available_slot_updates_reservation (test_reschedule_reservation.RescheduleReservationTest.test_move_to_available_slot_updates_reservation) ... ok
+test_occupied_target_preserves_original_reservation (test_reschedule_reservation.RescheduleReservationTest.test_occupied_target_preserves_original_reservation) ... ok
+test_picker_keeps_original_context_and_requires_new_selection (test_reschedule_reservation.RescheduleReservationTest.test_picker_keeps_original_context_and_requires_new_selection) ... ok
+test_three_hour_action_boundary (test_reschedule_reservation.RescheduleReservationTest.test_three_hour_action_boundary) ... ok
+test_all_parts_of_a_four_hour_reservation_become_occupied (test_reservation_duration.ReservationDurationTest.test_all_parts_of_a_four_hour_reservation_become_occupied) ... ok
+test_rejects_five_hours_and_non_hour_aligned_times (test_reservation_duration.ReservationDurationTest.test_rejects_five_hours_and_non_hour_aligned_times) ... ok
+test_rejects_gaps_and_conflicts_without_creating_reservation (test_reservation_duration.ReservationDurationTest.test_rejects_gaps_and_conflicts_without_creating_reservation) ... ok
+test_active_limit_allows_tenth_and_rejects_eleventh (test_reservation_limits.ReservationLimitsTest.test_active_limit_allows_tenth_and_rejects_eleventh) ... ok
+test_daily_limit_allows_eight_hours_and_rejects_nine (test_reservation_limits.ReservationLimitsTest.test_daily_limit_allows_eight_hours_and_rejects_nine) ... ok
+test_cannot_disable_room_with_effective_reservation (test_room_management.RoomManagementTest.test_cannot_disable_room_with_effective_reservation) ... ok
+test_create_room_and_validate_profile (test_room_management.RoomManagementTest.test_create_room_and_validate_profile) ... ok
+test_disabled_room_is_hidden_and_cannot_be_booked (test_room_management.RoomManagementTest.test_disabled_room_is_hidden_and_cannot_be_booked) ... ok
+test_rename_preserves_booking (test_room_management.RoomManagementTest.test_rename_preserves_booking) ... ok
+test_student_cannot_create_room (test_room_management.RoomManagementTest.test_student_cannot_create_room) ... ok
+test_student_cannot_disable_room (test_room_management.RoomManagementTest.test_student_cannot_disable_room) ... ok
+test_admin_replaces_openings_for_one_date (test_room_opening_hours.OpeningHoursTest.test_admin_replaces_openings_for_one_date) ... ok
+test_changes_cannot_exclude_an_effective_reservation (test_room_opening_hours.OpeningHoursTest.test_changes_cannot_exclude_an_effective_reservation) ... ok
+test_opening_hours_forms_offer_only_valid_whole_hours (test_room_opening_hours.OpeningHoursTest.test_opening_hours_forms_offer_only_valid_whole_hours) ... ok
+test_room_changes_record_successful_actions_only (test_room_opening_hours.OpeningHoursTest.test_room_changes_record_successful_actions_only) ... ok
+test_room_log_shows_previous_hours_and_paginates (test_room_opening_hours.OpeningHoursTest.test_room_log_shows_previous_hours_and_paginates) ... ok
+test_student_cannot_update_opening_hours (test_room_opening_hours.OpeningHoursTest.test_student_cannot_update_opening_hours) ... ok
+test_weekly_admin_form (test_room_opening_hours.OpeningHoursTest.test_weekly_admin_form) ... ok
+test_weekly_conflict_is_atomic (test_room_opening_hours.OpeningHoursTest.test_weekly_conflict_is_atomic) ... ok
+test_weekly_repeats_and_single_day_takes_priority (test_room_opening_hours.OpeningHoursTest.test_weekly_repeats_and_single_day_takes_priority) ... ok
+test_filters_slots_by_date_and_time (test_schedule_filter.ScheduleFilterTest.test_filters_slots_by_date_and_time) ... ok
+test_students_see_and_filter_room_profiles (test_schedule_filter.ScheduleFilterTest.test_students_see_and_filter_room_profiles) ... ok
+test_student_dashboard_shows_weekly_schedule (test_weekly_schedule.WeeklyScheduleTest.test_student_dashboard_shows_weekly_schedule) ... ok
+
+----------------------------------------------------------------------
+Ran 65 tests in 1.326s
+
+OK (skipped=2)
