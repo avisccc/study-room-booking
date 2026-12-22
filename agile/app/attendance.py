@@ -3,6 +3,7 @@ from contextlib import closing
 from datetime import datetime, timedelta
 from penalties import init_points, refresh
 from db_backend import connect, lock_write
+from devices import deactivate_devices
 
 
 def init_attendance(db):
@@ -23,6 +24,9 @@ def record(db, key, now, reason, actor="system", absent=None):
     status = "未到場" if absent is not None else "已完成"
     db.execute("INSERT INTO reservation_outcomes VALUES (?, ?, ?, ?, ?)",
                (key, status, stamp, reason, actor))
+    
+    deactivate_devices(db, key, now, reason)
+
     if absent is not None:
         db.execute("INSERT INTO no_show_points VALUES (?, ?, 1, ?, 'pending')",
                    (key, absent, stamp))

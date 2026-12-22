@@ -1,7 +1,7 @@
 from notifications import inbox, retry, unread_count, staff_count
 from penalties import account
 from attendance import finish, refresh_visible
-
+from devices import DEVICES, device_snapshot, set_devices
 from db_backend import connect, target
 from datetime import date, datetime, time, timedelta
 from contextlib import closing
@@ -486,6 +486,100 @@ def admin_points():
         return render_template("points.html", admin=True, user=user, info=None), 400
     return render_template("points.html", admin=True, user=user, info=info)
 
+@app.post("/reservations/<int:reservation_id>/devices")
+def enable_devices(reservation_id):
+    if not session.get("username"):
+        return redirect(url_for("home"))
+
+    if session.get("role") != "student":
+        abort(403)
+
+    device = request.form.get("device", "all")
+    action = request.form.get("action", "on")
+    if (device != "all" and device not in DEVICES) or action not in ("on", "off"):
+        abort(400)
+
+    init_schedule(DB_PATH)
+    error = set_devices(
+        DB_PATH,
+        reservation_id,
+        session["username"],
+        local_now(),
+        device=None if device == "all" else device,
+        active=(action == "on")
+    )
+
+    if error:
+        flash(error, "error")
+    else:
+        labels = {
+            "light": "照明", "air_conditioner": "空調",
+            "door": "門禁", "power": "電源", "all": "全部設備"
+        }
+        flash(f"{labels[device]}已{'啟用' if action == 'on' else '關閉'}。", "success")
+
+    return redirect(url_for("control_devices", reservation_id=reservation_id))
+
+
+@app.get("/reservations/<int:reservation_id>/devices")
+def control_devices(reservation_id):
+    if not session.get("username"):
+        return redirect(url_for("home"))
+    if session.get("role") != "student":
+        abort(403)
+
+    init_schedule(DB_PATH)
+    snapshot = device_snapshot(
+        DB_PATH, reservation_id, session["username"], local_now()
+    )
+    if snapshot is None:
+        abort(403)
+
+    # 前端依預約狀態顯示按鈕；每次 POST 仍由 set_devices 重新驗證權限。
+    bookings = reservations_for_student(DB_PATH, session["username"])
+    booking = next((row for row in bookings if row["id"] == reservation_id), None)
+    if booking is None:
+        abort(403)
+
+    now = local_now()
+    can_control = bool(
+        booking["checked_at"] and not booking["cancelled_at"]
+        and not booking["outcome"]
+        and datetime.fromisoformat(booking["slot_date"] + "T" + booking["start_time"])
+        <= now <
+        datetime.fromisoformat(booking["slot_date"] + "T" + booking["end_time"])
+    )
+
+    return render_template(
+        "devices.html", snapshot=snapshot, reservation_id=reservation_id,
+        is_control=True, can_control=can_control
+    )
+
+
+@app.get("/devices/<int:reservation_id>")
+def virtual_devices(reservation_id):
+    if not session.get("username"):
+        return redirect(url_for("home"))
+
+    if session.get("role") != "student":
+        abort(403)
+
+    init_schedule(DB_PATH)
+
+    snapshot = device_snapshot(
+        DB_PATH,
+        reservation_id,
+        session["username"],
+        local_now()
+    )
+
+    if snapshot is None:
+        abort(403)
+
+    return render_template(
+        "devices.html", snapshot=snapshot, reservation_id=reservation_id,
+        is_control=False, can_control=False
+    )
 
 # 登出功能
 @app.route("/logout", methods=["POST"])

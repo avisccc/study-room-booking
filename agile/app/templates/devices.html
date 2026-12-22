@@ -1,0 +1,228 @@
+
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta http-equiv="refresh" content="10">
+    <title>智慧設備{{ '控制' if is_control else '監控' }}</title>
+    <style>
+        * { box-sizing: border-box; }
+
+        body {
+            margin: 0;
+            background: #f2f6f3;
+            color: #20362e;
+            font-family: system-ui, sans-serif;
+        }
+
+        header {
+            background: #173f32;
+            color: white;
+            padding: 24px 6%;
+        }
+
+        header h1 { margin: 0; }
+
+        main {
+            width: min(960px, 92%);
+            margin: 30px auto;
+        }
+
+        .grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+            gap: 16px;
+            margin: 24px 0;
+        }
+
+        .device, .panel {
+            background: white;
+            border: 1px solid #dbe5dd;
+            border-radius: 14px;
+            padding: 24px;
+        }
+
+        .device.active {
+            border-color: #25855f;
+            background: #eaf8ef;
+        }
+
+        .status {
+            display: inline-block;
+            padding: 5px 12px;
+            border-radius: 20px;
+            background: #e7e7e7;
+        }
+
+        .active .status {
+            background: #16734c;
+            color: white;
+        }
+
+        .table-wrap { overflow-x: auto; }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+        }
+
+        th, td {
+            text-align: left;
+            padding: 12px;
+            border-bottom: 1px solid #dbe5dd;
+        }
+
+        a { color: #173f32; }
+
+        .actions {
+            display: flex;
+            gap: 10px;
+            flex-wrap: wrap;
+            margin: 16px 0;
+        }
+
+        .actions form { margin: 0; }
+
+        .device form { margin-top: 16px; }
+
+        button {
+            border: 1px solid #18543f;
+            border-radius: 8px;
+            background: #18543f;
+            color: white;
+            padding: 9px 14px;
+            font: inherit;
+            font-weight: 600;
+            cursor: pointer;
+        }
+
+        button:hover { background: #103e30; }
+
+        button.off {
+            background: white;
+            color: #173f32;
+            border-color: #aebfb4;
+        }
+
+        button.off:hover { background: #eaf2ec; }
+
+        .device button { width: 100%; }
+
+        .error, .notice {
+            background: #f9e8e2;
+            color: #8b382a;
+            padding: 12px;
+            border-radius: 8px;
+        }
+
+        .success {
+            background: #dcf5e9;
+            padding: 12px;
+            border-radius: 8px;
+        }
+    </style>
+</head>
+
+<body>
+<header>
+    <h1>智慧討論室設備{{ '控制' if is_control else '監控' }}</h1>
+</header>
+
+<main>
+    <a href="{{ url_for('my_reservations') }}">
+        ← 返回我的預約
+    </a>
+
+    <h2>{{ snapshot.room }}</h2>
+    <p>設備狀態每 10 秒更新一次。</p>
+    {% if is_control %}
+    <p><a href="{{ url_for('virtual_devices', reservation_id=reservation_id) }}"
+          target="_blank" rel="noopener">開啟獨立設備監控頁面 ↗</a></p>
+    {% if not can_control %}
+    <p class="notice">只有已報到且在預約使用時間內的預約者可以控制設備。</p>
+    {% endif %}
+    {% endif %}
+
+    {% for category, message in get_flashed_messages(with_categories=true) %}
+        <p class="{{ category }}" role="{{ 'alert' if category == 'error' else 'status' }}">{{ message }}</p>
+    {% endfor %}
+
+    {% set labels = {
+        'light': '💡 照明',
+        'air_conditioner': '❄️ 空調',
+        'door': '🚪 門禁',
+        'power': '🔌 電源'
+    } %}
+
+    {% if is_control and can_control %}
+    <div class="actions">
+        <form method="post" action="{{ url_for('enable_devices', reservation_id=reservation_id) }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="device" value="all">
+            <button type="submit" name="action" value="on">全部啟用</button>
+        </form>
+        <form method="post" action="{{ url_for('enable_devices', reservation_id=reservation_id) }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="device" value="all">
+            <button class="off" type="submit" name="action" value="off">全部關閉</button>
+        </form>
+    </div>
+    {% endif %}
+
+    <div class="grid">
+        {% for device in snapshot.devices %}
+        <div class="device {% if device.active %}active{% endif %}">
+            <h3>{{ labels[device.name] }}</h3>
+            <span class="status">
+                {{ 'ON · 已啟用' if device.active else 'OFF · 已停用' }}
+            </span>
+            {% if is_control and can_control %}
+            <form method="post" action="{{ url_for('enable_devices', reservation_id=reservation_id) }}">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <input type="hidden" name="device" value="{{ device.name }}">
+                <button type="submit" name="action"
+                        value="{{ 'off' if device.active else 'on' }}"
+                        {% if device.active %}class="off"{% endif %}
+                        aria-label="{{ ('關閉' if device.active else '啟用') ~ labels[device.name] }}">
+                    {{ '關閉設備' if device.active else '啟用設備' }}
+                </button>
+            </form>
+            {% endif %}
+        </div>
+        {% endfor %}
+    </div>
+
+    <section class="panel">
+        <h2>設備操作紀錄</h2>
+
+        {% if snapshot.logs %}
+        <div class="table-wrap">
+            <table>
+                <thead>
+                    <tr>
+                        <th>設備</th>
+                        <th>動作</th>
+                        <th>原因</th>
+                        <th>時間</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for log in snapshot.logs %}
+                    <tr>
+                        <td>{{ labels[log.device] }}</td>
+                        <td>{{ log.action }}</td>
+                        <td>{{ log.reason }}</td>
+                        <td>{{ log.occurred_at }}</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% else %}
+            <p>目前沒有設備操作紀錄。</p>
+        {% endif %}
+    </section>
+</main>
+</body>
+</html>
