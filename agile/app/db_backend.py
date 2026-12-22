@@ -1,6 +1,6 @@
 """Shared database selection for Flask and both initialization commands."""
 import os
-from pathlib import Path
+from config import get_db_path
 import sqlite3
 
 import ssl
@@ -15,8 +15,7 @@ def target():
         return url
     if os.getenv("VERCEL"):
         raise RuntimeError("Set DATABASE_URL before deploying")
-    return Path(os.getenv("DB_PATH", Path(__file__).with_name("booking.db"))).resolve()
-
+    return get_db_path()
 
 def is_pg(value):
     return str(value).startswith(("postgresql://", "postgres://"))

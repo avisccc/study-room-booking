@@ -10,6 +10,7 @@ from werkzeug.security import check_password_hash
 from flask import Flask, render_template, request, session, redirect, url_for, flash, abort
 import os
 import json
+from functools import wraps
 
 from weekly_schedule import (
     recent_room_changes, set_weekly, weekly_rules, check_in, save_room, book_slot, cancel_reservation, init_schedule, local_now, local_today,
@@ -23,6 +24,22 @@ app.secret_key = os.environ["SECRET_KEY"]
 
 # 資料庫位置
 DB_PATH = target()
+
+def require_role(role=None):
+    def decorator(view):
+        @wraps(view)
+        def wrapper(*args, **kwargs):
+            if "username" not in session:
+                return redirect(url_for("home"))
+
+            if role is not None and session.get("role") != role:
+                return "沒有權限進入管理員頁面", 403
+
+            return view(*args, **kwargs)
+
+        return wrapper
+
+    return decorator
 
 
 # 登入頁面
@@ -55,10 +72,8 @@ def home():
 
 # 學生與管理員首頁
 @app.route("/dashboard")
+@require_role()
 def dashboard():
-    if "username" not in session:
-        return redirect(url_for("home"))
-
     init_schedule(DB_PATH)
     if session["role"] == "admin":
         return render_template("admin.html")
@@ -252,13 +267,8 @@ def reschedule_my_reservation():
 
 
 @app.route("/admin")
+@require_role("admin")
 def admin_page():
-    if "username" not in session:
-        return redirect(url_for("home"))
-
-    if session.get("role") != "admin":
-        return "沒有權限進入管理員頁面", 403
-
     init_schedule(DB_PATH)
     return render_template("admin.html")
 
