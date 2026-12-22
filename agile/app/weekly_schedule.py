@@ -6,7 +6,7 @@ from contextlib import closing
 from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 from uuid import uuid4
-
+MIN_CHANGE_NOTICE = timedelta(hours=3)
 
 def local_now():
     return datetime.now(ZoneInfo("Asia/Taipei")).replace(tzinfo=None)
@@ -421,7 +421,7 @@ def cancel_reservation(db_path, username, room, slot_date, start_time, reservati
             return False, "找不到可以取消的預約。"
         now = local_now()
         start = datetime.fromisoformat(f"{row[1]}T{row[2]}")
-        if start - now < timedelta(hours=3):
+        if start - now < MIN_CHANGE_NOTICE:
             return True, "距開始時間至少 3 小時才能取消預約。"
         connection.execute(
             "UPDATE reservations SET cancelled_at = ? WHERE id = ?",
@@ -444,7 +444,7 @@ def reschedule_reservation(db_path, username, reservation_id, target):
         if original is None:
             return False, None
         now = local_now()
-        earliest = now + timedelta(hours=3)
+        earliest = now + MIN_CHANGE_NOTICE
         if datetime.fromisoformat(f"{original[0]}T{original[1]}") < earliest:
             return True, "距原預約開始時間至少 3 小時才能修改。"
         error = reservation_error(connection, username, target, now, exclude_id=reservation_id)
