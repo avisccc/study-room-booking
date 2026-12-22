@@ -3,8 +3,8 @@ base = pathlib.Path(__file__).resolve().parent
 app = base.parent.parent / "app"
 sys.path.insert(0, str(app))
 import weekly_schedule as target
-source = ast.parse(pathlib.Path(target.__file__).read_text())
-generated = ast.parse((base / 'mutmut_checkin_fixture.py').read_text())
+source = ast.parse(pathlib.Path(target.__file__).read_text(encoding="utf-8"))
+generated = ast.parse((base / 'mutmut_checkin_fixture.py').read_text(encoding="utf-8"))
 original = next(n for n in source.body if isinstance(n, ast.FunctionDef) and n.name == 'in_check_in_window')
 orig = next(n for n in generated.body if isinstance(n, ast.FunctionDef) and n.name == 'x_in_check_in_window__mutmut_orig')
 orig.name = original.name
