@@ -59,6 +59,7 @@ def create_study_room(
     equipment_tags: Sequence[str],
     *,
     session: Session | None = None,
+    librarian_account_id: str | None = None,
 ) -> StudyRoom:
     """FR-05, FR-49: 新增討論室（同步建立初始虛擬設備與稽核紀錄）。"""
     raise NotImplementedError("TODO(PR2): implement create_study_room")
@@ -69,6 +70,7 @@ def update_study_room(
     *,
     name: str | None = None,
     capacity: int | None = None,
+    librarian_account_id: str | None = None,
     equipment_tags: Sequence[str] | None = None,
     session: Session | None = None,
 ) -> StudyRoom:
@@ -79,6 +81,7 @@ def update_study_room(
 def deactivate_study_room(
     room_id: str,
     *,
+    librarian_account_id: str | None = None,
     session: Session | None = None,
 ) -> StudyRoom:
     """FR-05, FR-49: 停用討論室（有未結束有效預約時拒絕；不刪除歷史資料）。"""
@@ -89,6 +92,7 @@ def update_room_open_schedules(
     room_id: str,
     schedules: Sequence[OpenScheduleInput],
     *,
+    librarian_account_id: str | None = None,
     session: Session | None = None,
 ) -> list[RoomOpenSchedule]:
     """FR-06, FR-49: 更新開放時間（若會破壞既有有效預約則拒絕）。"""

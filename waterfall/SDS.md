@@ -206,12 +206,19 @@ BookingService.createFromWaitlist(entry, transaction) -> Booking
 
 | 套件／平台 | 用途 | 決策狀態 |
 |---|---|---|
-| Python | 執行語言 | 已確認；版本待骨架階段確認 |
-| Flask | Web 框架、路由與 Session 整合 | 已確認；版本待骨架階段確認 |
+| Python | 執行語言 | 本地開發環境已確認為 `3.14.11`；Vercel Python runtime 版本待部署前確認 |
+| Flask（`>=3.1`） | Web 框架、路由與 Session 整合 | 已選定（`requirements.txt`）；待 B 審查 |
+| Flask-SQLAlchemy（`>=3.1`） | SQLAlchemy ORM 整合 | 已選定（`requirements.txt`）；待 B 審查 |
+| Flask-Migrate（`>=4.0`） | Alembic 資料庫遷移管理 | 已選定（`requirements.txt`）；待 B 審查 |
+| Flask-WTF（`>=1.2`） | 表單與 CSRF 防護 | 已選定（`requirements.txt`）；待 B 審查 |
+| psycopg[binary]（`>=3.2`） | PostgreSQL 驅動程式 | 已選定（`requirements.txt`）；待 B 審查 |
+| python-dotenv（`>=1.0`） | 本地 `.env` 環境變數載入 | 已選定（`requirements.txt`）；待 B 審查 |
+| tzdata（`>=2024.1`） | Windows 環境 `ZoneInfo("Asia/Taipei")` 時區資料 | 已選定（`requirements.txt`）；待 B 審查 |
+| pytest（`>=8.0`，本地 `9.2.0`） | 自動化單元／煙霧測試 | 已選定（`requirements.txt`）；待 B 審查 |
 | PostgreSQL（Neon） | 持久化資料庫 | 已確認；服務版本由平台管理 |
-| Vercel | 部署平台 | 已確認；Python runtime 設定待骨架階段確認 |
+| Vercel | 部署平台 | 已確認；Python runtime 與入口 Adapter 設定待部署階段確認 |
 
-PostgreSQL 驅動／ORM、CSRF 套件、測試框架及 Vercel 入口 Adapter 尚未正式選定，不在本版虛構套件或版本；骨架階段選定後須更新本表並由 B 審查。
+上表套件版本範圍對應 `waterfall/app/requirements.txt`；Vercel 入口 Adapter 與部署時實際鎖定版本待部署階段補齊並由 B 審查。
 
 ## 9 設計驗證重點
 

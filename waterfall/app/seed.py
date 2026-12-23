@@ -62,15 +62,15 @@ def main() -> None:
                     VirtualDevice(room_id=room.id, name=f"{name} 門禁與電源", trigger_reason="SEED_INIT")
                 )
 
-        # 3. 測試學生（涵蓋 0 點、1 點、3 點停權中、可測試跨 7 天自動恢復）
+        # 3. 測試學生（點數一律由 PenaltyPointItem 筆數推算，不再於 Student 冗餘存放）
         students_data = [
-            ("B11300001", "b11300001@example.edu.tw", "測試學生一", 0),
-            ("B11300002", "b11300002@example.edu.tw", "測試學生二", 0),
-            ("B11300003", "b11300003@example.edu.tw", "一點測試生", 1),
-            ("B11300004", "b11300004@example.edu.tw", "停權測試生", 3),
-            ("B11300005", "b11300005@example.edu.tw", "恢復測試生", 2),
+            ("B11300001", "b11300001@example.edu.tw", "測試學生一"),
+            ("B11300002", "b11300002@example.edu.tw", "測試學生二"),
+            ("B11300003", "b11300003@example.edu.tw", "一點測試生"),
+            ("B11300004", "b11300004@example.edu.tw", "停權測試生"),
+            ("B11300005", "b11300005@example.edu.tw", "恢復測試生"),
         ]
-        for sid, email, name, pts in students_data:
+        for sid, email, name in students_data:
             stu = db.session.query(Student).filter_by(student_id=sid).first()
             if not stu:
                 stu = Student(
@@ -78,7 +78,6 @@ def main() -> None:
                     email=email,
                     name=name,
                     password_hash=generate_password_hash(student_pw),
-                    current_points=pts,
                 )
                 db.session.add(stu)
                 db.session.flush()
