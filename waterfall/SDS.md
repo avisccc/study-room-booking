@@ -98,9 +98,9 @@
 
 | 實體 | 必要資料 | 設計約束 |
 |---|---|---|
-| `UserAccount` | id、username、passwordHash、role、studentId（學生帳號時）、isActive、createdAt、updatedAt | username 唯一；不保存明文密碼；共用館員帳號不對應個別館員 |
+| `UserAccount` | id、username、passwordHash、role、studentId（學生帳號時）、isActive、createdAt、updatedAt | username 唯一，不保存明文密碼。學生的 `username` 採用學號 `Student.studentNo`，`studentId` 關聯 `Student.id`。共用館員帳號使用獨立的 username，不對應個別館員 |
 | `Student` | id、studentNo、email、name | studentNo 與 email 用於業務辨識／邀請；不直接充當未驗證登入狀態 |
-| `LoginSession` 或框架等價機制 | sessionId、accountId、建立／到期／撤銷資訊 | cookie 設定依部署環境採 Secure、HttpOnly、SameSite；具體儲存方式待骨架階段確認 |
+| `LoginSession` | sessionId、accountId、建立／到期／撤銷資訊 | 伺服器端 Session 儲存於 PostgreSQL 的 `LoginSession` 資料表。Cookie 設定依部署環境採 Secure、HttpOnly、SameSite |
 
 ### 4.2 核心業務資料
 
@@ -137,7 +137,7 @@ requireRole(session, role) -> SessionContext | AuthorizationError
 requireStudentOwner(session, studentId) -> void | AuthorizationError
 ```
 
-密碼比較使用安全雜湊函式；錯誤訊息不區分帳號不存在或密碼錯誤。登入成功前不建立已驗證 Session；登入成功及登出時更新 Session，狀態變更請求驗證 CSRF token。
+密碼比較使用安全雜湊函式，錯誤訊息不區分帳號不存在或密碼錯誤。登入成功後才在 PostgreSQL 建立 `LoginSession` 紀錄，瀏覽器以 Cookie 保存 Session 識別資訊。每次存取受保護功能時，服務端須查驗對應紀錄存在、未到期且未撤銷。登出時撤銷該筆 Session 並清除瀏覽器 Cookie。狀態變更請求驗證 CSRF token。
 
 ### 5.2 AvailabilityPolicy 與 BookingService
 
