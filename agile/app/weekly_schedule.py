@@ -667,8 +667,19 @@ def save_room(db_path, original, name, capacity, equipment):
         if name != original and name in rooms:
             return "討論室名稱已存在。"
         if original and original != name:
-            for table in ("room_status", "schedule_slots", "reservations", "room_profiles", "weekly_hours"):
-                db.execute(f"UPDATE {table} SET room = ? WHERE room = ?", (name, original))
+            for table in (
+                "room_status",
+                "schedule_slots",
+                "reservations",
+                "room_profiles",
+                "weekly_hours",
+                "device_states",
+                "device_logs",
+            ):                
+                db.execute(
+                    f"UPDATE {table} SET room = ? WHERE room = ?",
+                    (name, original)
+                )
         db.execute("INSERT INTO room_status VALUES (?, 1) ON CONFLICT DO NOTHING", (name,))
         db.execute("""
             INSERT INTO room_profiles(room, capacity, equipment) VALUES (?, ?, ?)

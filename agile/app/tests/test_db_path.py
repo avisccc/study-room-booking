@@ -20,6 +20,8 @@ def env(tmp_path, monkeypatch):
     db_file = tmp_path / "t.db"
     other_dir = tmp_path / "other"
     other_dir.mkdir()
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    monkeypatch.delenv("VERCEL", raising=False)
     monkeypatch.setenv("DB_PATH", str(db_file))
     monkeypatch.setenv("SECRET_KEY", "test-secret")
     monkeypatch.setenv("STUDENT_PASSWORD", TEST_STUDENT_PASSWORD)
@@ -87,3 +89,23 @@ def test_dashboard_redirects_when_not_logged_in(client):
     resp = client.get("/dashboard")
     assert resp.status_code == 302
     assert resp.headers["Location"].endswith("/")
+
+def test_fixture_isolates_production_database(monkeypatch, request):
+    import os
+
+    monkeypatch.setenv(
+        "DATABASE_URL",
+        "postgresql://invalid.invalid/fake"
+    )
+    monkeypatch.setenv("VERCEL", "1")
+
+    client = request.getfixturevalue("client")
+    db_file, _ = request.getfixturevalue("env")
+
+    assert "DATABASE_URL" not in os.environ
+    assert "VERCEL" not in os.environ
+    assert db_file.exists()
+
+    resp = login(client, "student01", TEST_STUDENT_PASSWORD)
+    assert resp.status_code == 302
+    assert resp.headers["Location"].endswith("/dashboard")

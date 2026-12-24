@@ -9,7 +9,7 @@ from attendance import finish
 from db_backend import connect
 from db_fixture import isolated_db
 from devices import DEVICES, device_snapshot, set_devices
-from weekly_schedule import init_schedule
+from weekly_schedule import init_schedule, save_room
 
 
 class DeviceTest(unittest.TestCase):
@@ -51,6 +51,46 @@ class DeviceTest(unittest.TestCase):
         return set_devices(
             self.db, key, user, now or self.now,
             device=device, active=active
+        )
+
+    def test_room_rename_preserves_device_control(self):
+        self.assertIsNone(self.operate())
+        self.assertEqual(self.states(), dict.fromkeys(DEVICES, True))
+
+        self.assertIsNone(
+            save_room(self.db, "A", "A-new", "4", "白板")
+        )
+
+        self.assertEqual(self.snapshot()["room"], "A-new")
+        self.assertEqual(self.states(), dict.fromkeys(DEVICES, True))
+
+        self.assertIsNone(self.operate(active=False))
+        self.assertFalse(any(self.states().values()))
+
+        with closing(connect(self.db)) as db:
+            for table in ("device_states", "device_logs"):
+                rows = db.execute(
+                    f"SELECT DISTINCT room FROM {table}"
+                ).fetchall()
+                self.assertEqual(
+                    [row[0] for row in rows], ["A-new"]
+                )
+
+    def test_room_rename_preserves_auto_shutdown(self):
+        self.assertIsNone(self.operate())
+
+        self.assertIsNone(
+            save_room(self.db, "A", "A-new", "4", "白板")
+        )
+
+        end = datetime(2099, 1, 1, 10, 0)
+
+        self.assertFalse(any(self.states(now=end).values()))
+
+        logs = self.snapshot(now=end)["logs"]
+
+        self.assertEqual(
+            sum(log["action"] == "OFF" for log in logs), 4
         )
 
     def test_individual_switch(self):
