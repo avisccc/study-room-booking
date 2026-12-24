@@ -1,0 +1,163 @@
+:root {
+  font-family: "Segoe UI", "Microsoft JhengHei", "PingFang TC", sans-serif;
+  color: #193147;
+  background: #f4f7fa;
+  --accent: #006d68;
+  --muted: #53687c;
+  --border: #dbe3eb;
+}
+* { box-sizing: border-box }
+body, h1, h2, h3, p { margin: 0 }
+body { line-height: 1.5 }
+a { color: var(--accent); text-underline-offset: 4px }
+a:hover { text-decoration: underline }
+:focus-visible, .chip input:focus-visible + span { outline: 3px solid #007cbb; outline-offset: 3px }
+.wrap { width: min(1120px, 92%); margin: auto }
+.icon { width: 1.18em; height: 1.18em; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: none }
+header { background: white; border-bottom: 1px solid var(--border) }
+.bar, .brand, .mark, .student, .heading, .local, button, .filters, .tags, .chip span, .room, .room span, .equipment { display: flex; align-items: center; gap: 8px }
+.bar { min-height: 72px; gap: 48px }
+.bar a { text-decoration: none; font-weight: 700 }
+.brand { color: #18354b; font-size: 19px; letter-spacing: .04em; flex: none }
+.mark { width: 36px; height: 36px; border-radius: 10px; justify-content: center; background: var(--accent); color: white }
+nav { align-self: stretch; display: flex; gap: 20px; flex: none }
+nav a { display: grid; align-items: center; border-bottom: 3px solid transparent; padding: 3px 6px 0; color: var(--muted) }
+nav a[aria-current], nav a:hover { color: var(--accent); border-color: var(--accent) }
+.student { margin-left: auto; font-size: 15px; overflow-wrap: anywhere }
+.student .icon { color: var(--accent) }
+.student .logout { padding: 0; border: 0; box-shadow: none }
+.student .logout button { padding: 0 8px; height: 36px; background: transparent; color: var(--accent); white-space: nowrap; font-size: 15px }
+.student .logout button:hover { text-decoration: underline }
+main { padding: 36px 0 60px }
+.heading, .filters { justify-content: space-between; flex-wrap: wrap }
+.heading { margin-bottom: 18px }
+h1 { font-size: 30px; letter-spacing: .04em }
+.local, .period, .hint, .room span, .hours strong, .empty p, small { color: var(--muted); font-size: 14px }
+form, .list, .empty { background: white; border: 1px solid var(--border); border-radius: 16px; box-shadow: 0 3px 12px #1d406008 }
+form { padding: 24px 28px 20px }
+.fields { display: grid; grid-template-columns: 1.35fr repeat(3, 1fr) .95fr; align-items: end; gap: 18px }
+.fields label, .tags { font-size: 15px; font-weight: 600; min-width: 0 }
+input, select, button { font: inherit; color: inherit; font-size: 16px; border-radius: 8px }
+.fields input, select { display: block; width: 100%; min-width: 0; margin-top: 7px; border: 1px solid #bac9d5; height: 46px; padding: 0 12px; background: white; font-weight: 400 }
+button { cursor: pointer; border: none; background: var(--accent); color: white; height: 46px; font-weight: 700; justify-content: center }
+button:hover { background: #005753 }
+.filters { margin-top: 21px; gap: 14px }
+.tags, .equipment { flex-wrap: wrap; overflow-wrap: anywhere }
+.tags > span { margin-right: 6px }
+.chip { position: relative; cursor: pointer; max-width: 100% }
+.chip input { position: absolute; opacity: 0; width: 100%; height: 100%; margin: 0; cursor: pointer }
+.chip span { padding: 6px 15px; color: var(--muted); font-weight: 500; border: 1px solid #c9d5df; border-radius: 24px; gap: 4px }
+.chip .icon { display: none }
+.chip:hover span, .chip input:checked + span { color: var(--accent); background: #e3f6f2; border-color: var(--accent) }
+.chip input:checked + span .icon { display: block }
+.reset { margin-left: auto; font-size: 15px }
+.hint { margin-top: 14px }
+.results { margin: 32px 0 14px }
+h2 { font-size: 21px }
+h2 span { font-size: 15px; color: var(--accent); margin-left: 10px; font-weight: 600 }
+article { display: grid; grid-template-columns: 1.3fr 1.2fr 1.45fr minmax(112px, .9fr); align-items: center; gap: 18px; padding: 22px 28px; overflow-wrap: anywhere }
+article + article { border-top: 1px solid var(--border) }
+.room { gap: 16px; min-width: 0 }
+.door { width: 54px; flex: none; padding: 3px; color: #287477; background: #e7f4f3; border-radius: 12px }
+.room span { gap: 4px; margin-top: 2px }
+h3 { font-size: 20px }
+.hours, .equipment { font-size: 15px }
+.hours strong { display: block; margin-bottom: 3px; font-weight: 500 }
+.equipment { gap: 6px; font-size: 14px; color: #42576e }
+.equipment span { background: #f0f4f8; border-radius: 6px; padding: 4px 10px }
+.status { text-align: right }
+.status span { display: inline-flex; align-items: center; gap: 7px; font-size: 14px; padding: 5px 12px; font-weight: 700; border-radius: 22px; background: #edf0f5; color: #495969 }
+.status span::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor }
+.status .free { color: #08744d; background: #e1f7eb }
+.status .busy { color: #95420e; background: #fff0df }
+small { display: block; margin-top: 5px }
+.error, .success { margin: 16px 0; border-left: 4px solid #ba493c; background: #ffefee; color: #8f251e; padding: 16px }
+.success { color: #07563a; background: #e1f7eb; border-color: var(--accent) }
+.reserve { display: inline-block; margin: 5px 0 5px 8px; padding: 6px 14px; background: var(--accent); color: white; border-radius: 8px; text-decoration: none }
+.booking-panel { max-width: 810px; margin: auto }
+.back { display: inline-block; margin-bottom: 16px }
+.booking-panel .fields { grid-template-columns: 1.5fr 1.35fr 1fr 1fr; gap: 12px }
+.original { border-radius: 8px; padding: 16px; background: #eff5f9; margin-bottom: 20px }
+.original div { margin-top: 4px; color: var(--muted) }
+.form-actions, .actions, .pagination { display: flex; align-items: center; justify-content: flex-end; gap: 18px; flex-wrap: wrap }
+.form-actions { margin-top: 24px; padding-top: 20px; border-top: 1px solid var(--border) }
+.form-actions button { padding: 0 24px }
+.danger { background: #a2352b }
+.danger:hover { background: #84261e }
+.record { grid-template-columns: 1.4fr 2fr auto minmax(135px, auto); font-size: 15px }
+.record strong { display: inline-block; margin-top: 6px; font-size: 14px; color: var(--accent) }
+.roster small { margin-top: 4px }
+.actions a { font-weight: 600; padding: 8px 0 }
+.actions a:last-child { color: #a2352b }
+.pagination { margin: 22px 0; justify-content: center }
+.empty { text-align: center; padding: 42px 16px }
+.empty .icon { font-size: 28px; color: var(--muted); margin-bottom: 10px }
+.empty p { margin-top: 6px }
+.invite-fields { margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--border) }
+.invite-fields label, .reply label { font-weight: 600 }
+textarea { display: block; width: 100%; margin-top: 8px; padding: 10px 12px; resize: vertical; border: 1px solid #bac9d5; border-radius: 8px; color: inherit; font: inherit; font-size: 16px; font-weight: 400 }
+.consent { display: flex; gap: 8px; margin-top: 14px; cursor: pointer }
+.consent input { accent-color: var(--accent); width: 18px; height: 18px; flex: none; margin: 3px 0 }
+.inbox-note { margin-bottom: 16px }
+.invitation { grid-template-columns: 1fr minmax(220px, 30%) }
+.invitation:target { background: #eff9f8 }
+.invitation .period { margin: 4px 0 12px }
+.reply form { background: transparent; border: 0; box-shadow: none; padding: 0 }
+.reply button { width: 100% }
+.reply summary { color: #a2352b; text-align: center; padding: 10px; cursor: pointer }
+.reply .danger { margin-top: 10px }
+.reply-link { justify-self: end; font-weight: 600 }
+.queue-link { display: inline-block; margin: 6px 0 0 10px; font-weight: 600; font-size: 14px }
+.withdraw { justify-self: end; max-width: 180px }
+.withdraw summary { color: #a2352b; font-weight: 600; padding: 8px 0; cursor: pointer; text-align: right }
+.withdraw form { padding: 0; border: none; box-shadow: none }
+.withdraw button { margin-top: 8px; padding: 0 18px; width: 100% }
+@media (max-width: 930px) {
+  .bar { gap: 14px }
+  .fields, .booking-panel .fields { grid-template-columns: repeat(2, minmax(0, 1fr)) }
+  .record { grid-template-columns: minmax(0, 1fr) auto; gap: 10px }
+  .record .status { grid-area: 1 / 2 }
+  .record .roster { grid-column: 1 / -1 }
+  .withdraw { grid-column: 1 / -1; max-width: none }
+  .actions { grid-column: 1 / -1; border-top: 1px dashed var(--border); padding-top: 6px }
+  button { grid-column: 1 / -1 }
+  article { grid-template-columns: 1.3fr 1fr 1fr }
+  .equipment { grid-row: 2; grid-column: 1 / -1 }
+}
+@media (max-width: 850px) {
+  .bar { min-height: 62px; gap: 10px; padding-top: 14px; flex-wrap: wrap }
+  .student { gap: 4px; font-size: 14px }
+  .student .logout button { padding: 0 3px }
+  .brand { font-size: 16px }
+  .mark { width: 32px; height: 32px }
+  nav { width: 100%; order: 3; min-height: 44px; gap: 4px; justify-content: space-between; font-size: 15px }
+  nav a { padding-inline: 2px }
+  .invitation { grid-template-columns: minmax(0, 1fr) }
+  .reply-link { grid-column: 1 / -1 }
+}
+@media (max-width: 360px) {
+  nav { font-size: 14px; gap: 0 }
+}
+@media (max-width: 620px) {
+  main { padding-top: 22px }
+  h1 { font-size: 23px }
+  .local { font-size: 13px; gap: 4px }
+  form, article { padding: 18px 15px }
+  .fields { gap: 12px }
+  .fields label:first-child { grid-column: 1 / -1 }
+  .fields label:nth-child(4) { grid-column: 1 / -1 }
+  .booking-panel .fields label:nth-child(2) { grid-column: 1 / -1 }
+  .booking-panel .fields label:nth-child(4) { grid-column: auto }
+  .tags > span { width: 100% }
+  .chip span { padding: 6px 12px }
+  .filters { margin-top: 16px }
+  .hint { margin-top: 8px }
+  .results { margin-top: 24px }
+  article { grid-template-columns: minmax(0, 1fr) minmax(85px, 36%); gap: 12px }
+  .status { grid-area: 1 / 2 }
+  .hours, .equipment { grid-column: 1 / -1 }
+  .hours strong { display: inline-block; margin-right: 10px }
+  .hours div:only-of-type { display: inline }
+  .room { gap: 10px }
+  .door { width: 42px }
+}

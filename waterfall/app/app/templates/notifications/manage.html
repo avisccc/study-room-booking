@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+{% block title %}通知中心｜討論室預約系統{% endblock %}
+{% block content %}
+<div class="card">
+  <h1 style="margin-top: 0; font-size: 1.3rem;">通知中心（Mock Mail）</h1>
+  <form method="get" action="{{ url_for('notifications.manage_notifications_page') }}" style="display: flex; gap: 0.5rem; align-items: end; flex-wrap: wrap; margin-bottom: 1rem;">
+    <div style="min-width: 180px;">
+      <label for="status">狀態篩選</label>
+      <select id="status" name="status">
+        {% for opt in ['ALL', 'PENDING', 'FAILED', 'SENT'] %}
+          <option value="{{ opt }}" {% if selected_status == opt %}selected{% endif %}>{{ opt }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <button type="submit" class="secondary">篩選</button>
+  </form>
+
+  <form method="post" action="{{ url_for('notifications.retry_notifications_form') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <div style="display: flex; align-items: center; gap: 1rem; flex-wrap: wrap; margin-bottom: 1rem;">
+      <label style="display: inline-flex; align-items: center; gap: 0.35rem; margin: 0;">
+        <input style="width: auto;" type="checkbox" name="simulate_fail" value="1">
+        本次模擬寄送失敗（Mock Mail 測試用）
+      </label>
+      <button type="submit" name="retry_all_pending_failed" value="1">一鍵寄送／重試全部待寄與失敗</button>
+    </div>
+
+    {% for n in notifications %}
+      <div style="padding: 0.65rem 0; border-bottom: 1px solid #e2e8f0;">
+        <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.5rem;">
+          <div>
+            <strong>{{ n.notification_type }}</strong>
+            <span class="badge {% if n.status.value == 'SENT' %}ok{% elif n.status.value == 'FAILED' %}off{% endif %}">{{ n.status.value }}</span>
+            {% if n.recipient %}
+              <span style="font-size: 0.85rem; color: #475569;">收件人：{{ n.recipient.name }}（{{ n.recipient.student_id }}）</span>
+            {% endif %}
+          </div>
+          {% if n.status.value != 'SENT' %}
+            <button type="submit" name="notification_ids" value="{{ n.id }}" class="secondary">
+              {% if n.status.value == 'PENDING' %}寄送{% else %}重試{% endif %}
+            </button>
+          {% endif %}
+        </div>
+        <div style="margin: 0.35rem 0;">{{ n.content }}</div>
+        <div style="font-size: 0.82rem; color: #64748b;">
+          事件鍵：{{ n.business_event_key }}｜建立：{{ n.created_at | taipei_dt }}｜最後嘗試：{{ n.last_attempt_at | taipei_dt }}
+          {% if n.failure_reason %}
+            ｜失敗原因：<span style="color: #991b1b;">{{ n.failure_reason }}</span>
+          {% endif %}
+        </div>
+      </div>
+    {% else %}
+      <div>目前沒有符合篩選條件的通知紀錄。</div>
+    {% endfor %}
+  </form>
+</div>
+{% endblock %}

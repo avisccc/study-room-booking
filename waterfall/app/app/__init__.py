@@ -1,14 +1,17 @@
 from __future__ import annotations
-
+from app.routes.bookings import bookings_bp
+import os
+from datetime import datetime, timezone
 from typing import Any
 
 from dotenv import load_dotenv
 from flask import Flask, g, jsonify, render_template, request
 from flask_wtf.csrf import CSRFError
-import os
+
 from app.config import validate_runtime_config
 from app.extensions import csrf, db, migrate
 from app.services.auth_service import get_current_session
+from app.time_utils import CampusTime
 
 
 def create_app(test_config: dict[str, Any] | None = None) -> Flask:
@@ -32,10 +35,19 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
         from app import models  # noqa: F401
 
     from app.routes.auth import auth_bp
+    from app.routes.devices import devices_bp
+    from app.routes.notifications import notifications_bp
+    from app.routes.penalties import penalties_bp
     from app.routes.rooms import rooms_bp
+    from app.routes.student import student
 
     app.register_blueprint(auth_bp)
     app.register_blueprint(rooms_bp)
+    app.register_blueprint(penalties_bp)
+    app.register_blueprint(notifications_bp)
+    app.register_blueprint(devices_bp)
+    app.register_blueprint(student)
+    app.register_blueprint(bookings_bp)
 
     @app.before_request
     def load_current_user() -> None:
@@ -60,5 +72,12 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
     @app.get("/health")
     def health() -> tuple[Any, int]:
         return jsonify({"status": "ok", "service": "waterfall-study-room-booking"}), 200
+
+    @app.template_filter("taipei_dt")
+    def format_taipei_dt(value: datetime | None) -> str:
+        if value is None:
+            return "—"
+        aware = value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value
+        return CampusTime.to_taipei(aware).strftime("%Y-%m-%d %H:%M")
 
     return app

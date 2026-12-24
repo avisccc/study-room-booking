@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block title %}我的通知｜討論室預約系統{% endblock %}
+{% block content %}
+<div class="card">
+  <h1 style="margin-top: 0; font-size: 1.3rem;">我的通知紀錄</h1>
+  {% for n in notifications %}
+    <div style="padding: 0.65rem 0; border-bottom: 1px solid #e2e8f0;">
+      <div style="display: flex; justify-content: space-between; flex-wrap: wrap; gap: 0.5rem;">
+        <strong>{{ n.notification_type }}</strong>
+        <span class="badge {% if n.status.value == 'SENT' %}ok{% elif n.status.value == 'FAILED' %}off{% endif %}">{{ n.status.value }}</span>
+      </div>
+      <div style="margin: 0.35rem 0;">{{ n.content }}</div>
+      <div style="font-size: 0.82rem; color: #64748b;">建立於 {{ n.created_at | taipei_dt }}</div>
+    </div>
+  {% else %}
+    <div>目前沒有通知紀錄。</div>
+  {% endfor %}
+</div>
+{% endblock %}
