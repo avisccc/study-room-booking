@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}學生入口{% endblock %}｜討論室預約系統</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='student/student.css') }}">
+</head>
+<body>
+{% macro icon(name) -%}
+  <svg class="icon" aria-hidden="true" viewBox="0 0 24 24">
+    {% if name == 'book' %}
+      <path d="M2 5q5-2 10 1 5-3 10-1v14q-5-2-10 1-5-3-10-1zM12 6v14"/>
+    {% elif name == 'person' %}
+      <circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>
+    {% elif name == 'clock' %}
+      <circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>
+    {% elif name == 'search' %}
+      <circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/>
+    {% elif name == 'check' %}
+      <path d="m5 12 5 5L20 7"/>
+    {% endif %}
+  </svg>
+{%- endmacro %}
+{% macro csrf_field() -%}
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+{%- endmacro %}
+<header>
+  <div class="wrap bar">
+    <a class="brand" href="{{ url_for('student.rooms') }}">
+      <span class="mark">{{ icon('book') }}</span>討論室預約系統
+    </a>
+    {% if g.student %}
+      <nav aria-label="學生功能">
+        <a href="{{ url_for('student.rooms') }}" {% if request.endpoint == 'student.rooms' %}aria-current="page"{% endif %}>查詢討論室</a>
+        <a href="{{ url_for('student.invitations') }}" {% if request.endpoint == 'student.invitations' %}aria-current="page"{% endif %}>待回覆邀請</a>
+        <a href="{{ url_for('student.waitlist') }}" {% if request.endpoint in ['student.waitlist', 'student.join_waitlist'] %}aria-current="page"{% endif %}>我的候補</a>
+        <a href="{{ url_for('student.records') }}" {% if request.endpoint == 'student.records' %}aria-current="page"{% endif %}>我的紀錄</a>
+      </nav>
+      <div class="student">
+        {{ icon('person') }}{{ g.student.student_name or g.student.student_id or '學生' }}
+        {% if g.logout_url %}
+          <form class="logout" action="{{ g.logout_url }}" method="post">
+            {{ csrf_field() }}
+            <button type="submit">登出</button>
+          </form>
+        {% endif %}
+      </div>
+    {% endif %}
+  </div>
+</header>
+<main class="wrap">
+  {% for message in get_flashed_messages(category_filter=['success']) %}
+    <p class="success" role="status">{{ message }}</p>
+  {% endfor %}
+  {% block content %}
+    <h1>學生入口</h1>
+    <p class="error" role="alert">{{ error }}</p>
+    {% if login_url %}<a href="{{ login_url }}">前往登入</a>{% endif %}
+    {% if g.student %}<p><a href="{{ url_for('student.records') }}">回到我的紀錄</a></p>{% endif %}
+  {% endblock %}
+</main>
+</body>
+</html>

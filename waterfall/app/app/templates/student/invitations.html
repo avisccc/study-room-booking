@@ -1,0 +1,43 @@
+{% extends 'student/base.html' %}
+{% block title %}待回覆邀請{% endblock %}
+{% block content %}
+  <div class="heading">
+    <h1>待回覆邀請</h1>
+    <span class="local">{{ icon('clock') }}台北時間 {{ g.local_now.strftime('%m/%d %H:%M') }}</span>
+  </div>
+  {% if rows %}
+    <p class="inbox-note">請在開始前回覆。全員接受後才會確認預約，待確認期間尚未占房。</p>
+    <div class="list">
+      {% for row in rows %}
+        {% set key = row.pending_invitation_id %}
+        <article class="invitation" id="invite-{{ key }}">
+          <div>
+            <h2>{{ row.room }}</h2>
+            <p class="period">{{ row.start[:10]|replace('-', '/') }}　{{ row.start[11:16] }} – {% if row.end[:10] != row.start[:10] %}隔日 {% endif %}{{ row.end[11:16] }}</p>
+            <p>{{ row.requester }} 邀請你共同使用</p>
+            <small>受邀者　{% for invite in row.invitations %}{{ invite.name }}（{{ '已接受' if invite.status == 'ACCEPTED' else '未回覆' }}）{% if not loop.last %}、{% endif %}{% endfor %}</small>
+            <small>全員接受後若僅有時段衝突，{{ '全組將轉入候補' if row.agree_to_waitlist else '申請將取消，不轉候補' }}。</small>
+          </div>
+          <div class="reply">
+            <form method="post" action="{{ url_for('student.reply_invitation', invitation_id=key, accept=True) }}">
+              {{ csrf_field() }}
+              <button type="submit">{{ icon('check') }}接受邀請</button>
+            </form>
+            <details>
+              <summary>拒絕邀請</summary>
+              <form method="post" action="{{ url_for('student.reply_invitation', invitation_id=key, accept=False) }}">
+                {{ csrf_field() }}
+                <label>拒絕原因<textarea name="reason" rows="2" required></textarea></label>
+                <small>拒絕將取消整筆申請，其他人也無法再回覆。</small>
+                <button class="danger" type="submit">確認拒絕</button>
+              </form>
+            </details>
+          </div>
+        </article>
+      {% endfor %}
+    </div>
+  {% else %}
+    <div class="empty"><h2>目前沒有待回覆的邀請</h2></div>
+  {% endif %}
+  <p class="hint">已回覆或已結束的邀請，請到<a href="{{ url_for('student.records') }}">我的紀錄</a>查看結果與原因。</p>
+{% endblock %}

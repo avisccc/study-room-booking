@@ -1,0 +1,29 @@
+{% extends 'student/base.html' %}
+{% block title %}申請單人候補{% endblock %}
+{% block content %}
+  {% set back = url_for('student.rooms', date=values.date, start=values.start, end=values.end) %}
+  <div class="booking-panel">
+    <a class="back" href="{{ back }}">← 回到查詢討論室</a>
+    <div class="heading">
+      <h1>申請單人候補</h1>
+      <span class="local">{{ icon('clock') }}台北時間 {{ g.local_now.strftime('%m/%d %H:%M') }}</span>
+    </div>
+    <form method="post" action="{{ url_for('student.join_waitlist', _method='POST') }}">
+      {{ csrf_field() }}
+      {% for field in ['room_id', 'date', 'start', 'end'] %}
+        <input type="hidden" name="{{ field }}" value="{{ values[field] }}">
+      {% endfor %}
+      <div class="original">
+        <h2>{{ room }}</h2>
+        <div>{{ start.strftime('%Y/%m/%d %H:%M') }} – {{ end.strftime('%Y/%m/%d %H:%M') }}</div>
+      </div>
+      <p>此時段已有預約。候補期間不占房、不計入預約額度，也不保證能取得預約。</p>
+      <p class="hint">同房有人取消正式預約時，系統會依加入順序重新檢查完整時段及資格。遞補成功即自動成立預約，到了開始時間仍未遞補則失效。</p>
+      <p class="hint">多人使用請先<a href="{{ url_for('student.booking_form', _method='GET', **values) }}">發起邀請</a>，勾選候補意向，待全員接受後再依空房情況處理。</p>
+      <div class="form-actions">
+        <a href="{{ back }}">放棄候補</a>
+        <button type="submit" name="agree_to_waitlist" value="1">確認加入候補</button>
+      </div>
+    </form>
+  </div>
+{% endblock %}

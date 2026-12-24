@@ -32,8 +32,15 @@
   <header>
     <div>
       <a href="{{ url_for('rooms.list_rooms_page') }}">討論室查詢</a>
-      {% if current_user and current_user.role == 'LIBRARIAN' %}
-        <a href="{{ url_for('rooms.manage_rooms_page') }}">館員房間管理</a>
+      <a href="{{ url_for('devices.list_devices_page') }}">虛擬設備</a>
+      {% if current_user and current_user.role == 'STUDENT' %}
+        <a href="{{ url_for('penalties.my_penalties_page') }}">我的點數</a>
+        <a href="{{ url_for('notifications.my_notifications_page') }}">我的通知</a>
+      {% elif current_user and current_user.role == 'LIBRARIAN' %}
+        <a href="{{ url_for('bookings.manage_bookings_page') }}">預約管理</a>
+        <a href="{{ url_for('rooms.manage_rooms_page') }}">房間管理</a>
+        <a href="{{ url_for('penalties.manage_penalties_page') }}">違規點數</a>
+        <a href="{{ url_for('notifications.manage_notifications_page') }}">通知中心</a>
       {% endif %}
     </div>
     <div>
