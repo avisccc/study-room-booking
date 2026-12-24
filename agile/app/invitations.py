@@ -60,6 +60,39 @@ def close_request(db, key, owner, now, reason,
         )
 
 
+
+def expire_invitations(db_path, username, *, now=None):
+    from weekly_schedule import local_now
+
+    now = now or local_now()
+
+    with closing(connect(db_path)) as db, db:
+        lock_write(db)
+
+        rows = db.execute("""
+            SELECT id, username
+            FROM invitation_requests
+            WHERE status = 'pending'
+              AND (slot_date || 'T' || start_time) <= ?
+              AND (
+                  username = ?
+                  OR id IN (
+                      SELECT request_id
+                      FROM invitation_members
+                      WHERE username = ?
+                  )
+              )
+        """, (
+            now.isoformat(), username, username
+        )).fetchall()
+
+        for key, owner in rows:
+            close_request(
+                db, key, owner, now,
+                "邀請已逾期。"
+            )
+
+
 def create_invitation(
     db_path, username, room, day, start, end,
     identifiers, allow_waitlist=False, *, now=None

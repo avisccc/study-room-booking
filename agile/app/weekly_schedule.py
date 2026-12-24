@@ -376,26 +376,6 @@ def reservation_error(
             return "目前沒有有效預約衝突，請直接預約。"
 
         return None
-    if waitlist:
-        conflict = connection.execute("""
-            SELECT 1 FROM reservations
-            WHERE cancelled_at IS NULL
-              AND id NOT IN (
-                  SELECT booking_id FROM reservation_outcomes
-              )
-              AND room = ?
-              AND slot_date = ?
-              AND start_time < ?
-              AND ? < end_time
-            LIMIT 1
-        """, (
-            room, slot_date, end_time, start_time
-        )).fetchone()
-
-        if not conflict:
-            return "目前沒有有效預約衝突，請直接預約。"
-
-        return None
     if exclude_id is None and refresh(connection, username, now).until:
         return "目前停權中，無法建立新預約。"
     if pending:

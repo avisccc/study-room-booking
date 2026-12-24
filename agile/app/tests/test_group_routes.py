@@ -130,6 +130,73 @@ class GroupRouteTest(unittest.TestCase):
             follow_redirects=True
         )
 
+
+    def test_expired_invitation_from_notifications(self):
+        key = self.invite()
+        expired = datetime.fromisoformat(
+            self.day + "T10:00"
+        )
+
+        with patch(
+            "weekly_schedule.local_now",
+            return_value=expired
+        ):
+            self.login("student03")
+            self.assertEqual(
+                self.client.get("/notifications").status_code,
+                200
+            )
+            self.assertEqual(self.status(key), "pending")
+
+            self.login("student02")
+            self.assertEqual(
+                self.client.get("/notifications").status_code,
+                200
+            )
+            self.assertEqual(self.status(key), "cancelled")
+
+            self.client.get("/notifications")
+
+            self.login("student01")
+            self.client.get("/notifications")
+
+        with closing(connect(self.db)) as db:
+            member = db.execute("""
+                SELECT status FROM invitation_members
+                WHERE request_id = ? AND username = ?
+            """, (key, "student02")).fetchone()
+
+            self.assertEqual(member[0], "closed")
+
+            notices = db.execute("""
+                SELECT recipient FROM notifications
+                WHERE event_key = ?
+                  AND kind = '邀請取消'
+                ORDER BY recipient
+            """, (f"invitation:{key}",)).fetchall()
+
+            self.assertEqual(
+                notices,
+                [("student01",), ("student02",)]
+            )
+
+    def test_owner_expires_invitation_from_notifications(self):
+        key = self.invite()
+        expired = datetime.fromisoformat(
+            self.day + "T10:00"
+        )
+
+        self.login("student01")
+
+        with patch(
+            "weekly_schedule.local_now",
+            return_value=expired
+        ):
+            response = self.client.get("/notifications")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(self.status(key), "cancelled")
+
     def test_accept_from_notifications(self):
         key = self.invite()
         self.login("student02")

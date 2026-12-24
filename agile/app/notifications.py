@@ -102,6 +102,10 @@ def reminders(db, rows, day, now, mode):
 
 
 def inbox(path, user, staff=None, *, with_invites=False):
+    if with_invites and user is not None and not staff:
+        from invitations import expire_invitations
+        expire_invitations(path, user)
+
     with closing(connect(path, named=True)) as db:
         if staff:
             return db.execute("""SELECT n.*, r.mail_id AS seen FROM notifications n
@@ -112,12 +116,7 @@ def inbox(path, user, staff=None, *, with_invites=False):
                 SELECT n.*, r.mail_id AS seen,
                        m.request_id AS invitation_id,
                        m.status AS member_status,
-                       CASE
-                           WHEN i.status = 'pending'
-                            AND (i.slot_date || 'T' || i.start_time) <= ?
-                           THEN 'expired'
-                           ELSE i.status
-                       END AS invitation_status
+                       i.status AS invitation_status
                 FROM notifications n
                 LEFT JOIN notification_reads r
                     ON r.mail_id = n.id
@@ -129,7 +128,7 @@ def inbox(path, user, staff=None, *, with_invites=False):
                    AND m.username = n.recipient
                 WHERE n.recipient = ?
                 ORDER BY n.created DESC
-            """, (stamp(), user)).fetchall()
+            """, (user,)).fetchall()
 
         sql = "SELECT * FROM notifications"
         if user is not None:
