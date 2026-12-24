@@ -25,11 +25,11 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
     with app.app_context():
         from app import models  # noqa: F401
 
-    from app.routes.student import student
-    app.register_blueprint(student)
-
     @app.get("/health")
     def health() -> tuple[Any, int]:
         return jsonify({"status": "ok", "service": "waterfall-study-room-booking"}), 200
+
+    from app.routes.student import student
+    app.register_blueprint(student)
 
     return app

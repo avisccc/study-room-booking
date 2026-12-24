@@ -80,6 +80,17 @@ def test_search_is_get_only_and_csrf_stays_enabled(web, app):
     web.reconcile.assert_not_called()
 
 
+def test_student_nav_uses_registered_logout_with_csrf(app, web):
+    if "auth.logout_submit" not in app.view_functions:
+        app.add_url_rule("/logout", "auth.logout_submit", lambda: ("", 204), methods=["POST"])
+    html = web.client.get("/student/records").text
+    form = re.search(r'<form class="logout" action="(/logout)" method="post">(.*?)</form>', html, re.S)
+    assert form is not None
+    token = re.search(r'name="csrf_token" value="([^"]+)"', form[2])[1]
+    assert web.client.post(form[1]).status_code == 400
+    assert web.client.post(form[1], data={"csrf_token": token}).status_code in (204, 302)
+
+
 def test_shared_csrf_field_requires_the_same_browser_session(app):
     # A05 沒有變更用 POST。只在測試應用掛載表單，以實際 Flask-WTF 驗證共用欄位。
     @app.get("/test-form")

@@ -25,6 +25,9 @@ nav a { display: grid; align-items: center; border-bottom: 3px solid transparent
 nav a[aria-current], nav a:hover { color: var(--accent); border-color: var(--accent) }
 .student { margin-left: auto; font-size: 15px; overflow-wrap: anywhere }
 .student .icon { color: var(--accent) }
+.student .logout { padding: 0; border: 0; box-shadow: none }
+.student .logout button { padding: 0 8px; height: 36px; background: transparent; color: var(--accent); white-space: nowrap; font-size: 15px }
+.student .logout button:hover { text-decoration: underline }
 main { padding: 36px 0 60px }
 .heading, .filters { justify-content: space-between; flex-wrap: wrap }
 .heading { margin-bottom: 18px }
@@ -91,6 +94,7 @@ small { display: block; margin-top: 5px }
 .empty .icon { font-size: 28px; color: var(--muted); margin-bottom: 10px }
 .empty p { margin-top: 6px }
 @media (max-width: 930px) {
+  .bar { gap: 14px }
   .fields, .booking-panel .fields { grid-template-columns: repeat(2, minmax(0, 1fr)) }
   .record { grid-template-columns: minmax(0, 1fr) auto; gap: 10px }
   .record .status { grid-area: 1 / 2 }
@@ -102,6 +106,8 @@ small { display: block; margin-top: 5px }
 }
 @media (max-width: 620px) {
   .bar { min-height: 62px; gap: 10px; padding-top: 14px; flex-wrap: wrap }
+  .student { gap: 4px; font-size: 14px }
+  .student .logout button { padding: 0 3px }
   .brand { font-size: 16px }
   .mark { width: 32px; height: 32px }
   nav { width: 100%; order: 3; min-height: 42px }

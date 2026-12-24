@@ -28,6 +28,8 @@ def require_student():
     if identity.role != "STUDENT" or not identity.student_db_id:
         raise auth_service.AuthError(403, "FORBIDDEN", "需要學生身分")
     g.student = identity
+    if "auth.logout_submit" in current_app.view_functions:
+        g.logout_url = url_for("auth.logout_submit")
 
     # 延後載入，避免尚未合併的時間模組阻斷其他 Blueprint 及 /health。
     try:

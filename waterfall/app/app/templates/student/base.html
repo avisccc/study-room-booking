@@ -35,7 +35,15 @@
         <a href="{{ url_for('student.rooms') }}" {% if request.endpoint == 'student.rooms' %}aria-current="page"{% endif %}>查詢討論室</a>
         <a href="{{ url_for('student.records') }}" {% if request.endpoint == 'student.records' %}aria-current="page"{% endif %}>我的紀錄</a>
       </nav>
-      <div class="student">{{ icon('person') }}{{ g.student.student_name or g.student.student_id or '學生' }}</div>
+      <div class="student">
+        {{ icon('person') }}{{ g.student.student_name or g.student.student_id or '學生' }}
+        {% if g.logout_url %}
+          <form class="logout" action="{{ g.logout_url }}" method="post">
+            {{ csrf_field() }}
+            <button type="submit">登出</button>
+          </form>
+        {% endif %}
+      </div>
     {% endif %}
   </div>
 </header>
