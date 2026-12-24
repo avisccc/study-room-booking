@@ -12,5 +12,4 @@
 | 2026-12-23 | C | 瀑布 | Gemini | 依 SRS v1.1 建立 `waterfall/app/` 的 Python/Flask 骨架、SQLAlchemy 模型、Alembic 遷移、`seed.py`、煙霧測試與 6 個共用服務介面，並對齊 `SDS.md` 與 `class-diagram-v3.mmd` | 部分接受 | 人工修正放錯資料夾的檔案、`README.md` 與 `.gitignore`；對照現行 `SDS.md`／`class-diagram-v3.mmd` 補齊 `BookingParticipant`、`WaitlistParticipant`、未到場唯一鍵、`SuspensionRecord` 解除欄、`LibrarianAuditLog` 欄位、移除冗餘 `current_points`，並調整 `auth_service`／`notification_service` 介面與 `SDS.md` SOUP 表 | 省下約 100 分鐘（請依實際調整） |
 | 2026-12-24 | A | 瀑布 | Codex | 依照規劃草擬時段與預約可用性規則，以記憶體 SQLite 和測試替身驗證時段、占用、額度、停權與容量邊界 | 接受 | 實作符合原先規劃和需求文件 | 省下 40 分鐘 |
 | 2026-12-24 | A | 瀑布 | Codex | 依規劃草擬單人預約建立、修改及邀請與候補的共用成立入口，整合 A01 規則，測試交易回滾、通知與重複成立防護，撰寫 PostgreSQL 並行測試（待隔離測試庫驗證） | 接受 | 實作符合原先規劃、人工測試通過 | 省下 40 分鐘 |
-| 2026-12-24 | A | 瀑布 | Codex / GPT-6 | 依 A03 規劃草擬正式預約取消、候補加入與退出、範圍內失效及同房依序遞補，驗證通知、重複操作及交易回滾，新增 PostgreSQL 並行測試（待隔離測試庫驗證） |  |  |  |
-| 2026-12-24 | A | 瀑布 | Codex / GPT-6 | 依 A04 規劃草擬多人邀請、回覆、待確認取消與逾期處理，整合候補遞補、通知與交易回滾測試，新增最後兩人並行回覆測試（待隔離 PostgreSQL 驗證） |  |  |  |
+| 2026-12-24 | A | 瀑布 | Codex | 依規劃草擬單人及多人正式預約取消、候補加入與退出、範圍內失效及同房依序遞補，驗證通知、重複操作及交易回滾，新增 PostgreSQL 並行測試（待隔離測試庫驗證） | 接受 | 實作符合原先規劃、人工測試通過 | 省下 40 分鐘 |
