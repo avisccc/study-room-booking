@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from contextlib import contextmanager
 from datetime import date, timedelta
 
@@ -11,7 +12,9 @@ from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.extensions import db
-from app.models import Booking, BookingStatus, StudyRoom, WaitlistEntry, WaitlistStatus
+from app.models import (
+    Booking, BookingInvitation, BookingStatus, InvitationStatus, StudyRoom, WaitlistEntry, WaitlistStatus,
+)
 from app.services import auth_service, booking_lifecycle_service as lifecycle, notification_service, room_service
 from app.services import booking_service, invitation_service, student_records
 from app.services.availability_policy import AvailabilityPolicy, Violation
@@ -262,6 +265,71 @@ def records():
     return render_template("student/records.html", rows=rows, page=page, more=more)
 
 
+@student.get("/invitations")
+@student.get("/api/invitations", endpoint="api_invitations")
+def invitations():
+    actor = g.student.student_db_id
+    keys = student_records.pending_invitation_keys(actor, session=db.session())
+    with student_operation(_exact_scope(tuple(key.id for key in keys))):
+        # 補算可能已關閉部分邀請，重新讀取後只提供本人的待回覆項目。
+        rows = student_records.load_page(actor, keys, campus=g.campus, session=db.session())
+        pending = [row for row in rows if row["pending_invitation_id"]]
+    if _api():
+        return {"invitations": pending, "csrf_token": generate_csrf()}
+    return render_template("student/invitations.html", rows=pending)
+
+
+@student.post("/invitations/<invitation_id>/accept", defaults={"accept": True})
+@student.post("/invitations/<invitation_id>/reject", defaults={"accept": False})
+@student.post("/api/invitations/<invitation_id>/accept", endpoint="api_accept", defaults={"accept": True})
+@student.post("/api/invitations/<invitation_id>/reject", endpoint="api_reject", defaults={"accept": False})
+def reply_invitation(invitation_id, accept):
+    actor = g.student.student_db_id
+    invitation = db.session.execute(
+        select(BookingInvitation.booking_id, BookingInvitation.status)
+        .where(BookingInvitation.id == invitation_id, BookingInvitation.invitee_id == actor)
+    ).one_or_none()
+    if invitation is None:
+        return _error("找不到本人的邀請。", 404)
+    if invitation.status != InvitationStatus.PENDING:
+        return _error("邀請已回覆或結束，請查看我的紀錄。", 409)
+    try:
+        data = _input()
+        if set(data) - {"csrf_token"} != (set() if accept else {"reason"}):
+            raise ValueError("接受邀請無須額外欄位，拒絕時請只填寫原因。")
+        if not accept:
+            reason = data["reason"]
+            if not isinstance(reason, str) or not reason.strip():
+                raise ValueError("請填寫拒絕原因。")
+    except ValueError as exc:
+        return _error(str(exc), 400)
+
+    booking_id = invitation.booking_id
+    with student_operation(_exact_scope((booking_id,))) as ids:
+        # 逾期由補算先結案。業務拒絕仍須提交這次補算與通知。
+        status, message = db.session.execute(
+            select(Booking.status, Booking.status_reason).where(Booking.id == booking_id)
+        ).one()
+        if status != BookingStatus.PENDING_CONFIRMATION:
+            return _error(message or "邀請已結束。", 409)
+        context = dict(campus_tz=g.campus.TZ, now=g.now, session=db.session())
+        try:
+            if accept:
+                result = invitation_service.accept_invitation(invitation_id, actor, **context)
+            else:
+                result = invitation_service.reject_invitation(invitation_id, actor, reason.strip(), **context)
+        except booking_service.BookingError as exc:
+            return _error(str(exc), 409)
+        ids.extend(result.enqueued_notification_ids)
+        status = result.booking.status
+        message = result.booking.status_reason
+        if result.expired:
+            return _error(message, 409)
+        if status == BookingStatus.PENDING_CONFIRMATION:
+            message = "已接受邀請，仍待其他受邀者回覆。目前尚未占房。"
+    return _success(booking_id, status, message, waitlisted=result.waitlist_entry is not None)
+
+
 def _owned(booking_id):
     return db.session.scalar(select(Booking).where(
         Booking.id == booking_id, Booking.requester_id == g.student.student_db_id,
@@ -277,6 +345,24 @@ def _input():
     if any(len(values) != 1 for _, values in request.form.lists()):
         raise ValueError("請勿重複送出同一欄位。")
     return request.form.to_dict()
+
+
+def _invitation_fields(data):
+    if request.is_json:
+        keys = data.get("invitees", [])
+        consent = data.get("agree_to_waitlist", False)
+        if not isinstance(keys, list) or any(not isinstance(k, str) or not k.strip() for k in keys):
+            raise ValueError("受邀者請使用學號或 Email 字串陣列。")
+        if not isinstance(consent, bool):
+            raise ValueError("候補意向須為布林值。")
+    else:
+        keys = [k for k in re.split(r"[\s,，]+", data.get("invitees", "")) if k]
+        consent = "agree_to_waitlist" in data
+        if consent and data["agree_to_waitlist"] != "1":
+            raise ValueError("候補意向無效。")
+    if consent and not keys:
+        raise ValueError("多人候補意向僅適用於有受邀者的申請。")
+    return keys, consent
 
 
 def _booking_page(values, booking=None, *, cancel=False, error=None, code=200):
@@ -297,9 +383,9 @@ def _booking_page(values, booking=None, *, cancel=False, error=None, code=200):
     ), code
 
 
-def _success(booking_id, status, message, code=200):
+def _success(booking_id, status, message, code=200, **details):
     if _api():
-        return {"id": booking_id, "status": status.value, "message": message}, code
+        return {"id": booking_id, "status": status.value, "message": message, **details}, code
     flash(message, "success")
     return redirect(url_for("student.records"), code=303)
 
@@ -333,11 +419,16 @@ def booking_form(booking_id=None):
     try:
         data = _input()
         fields = {"date", "start", "end", "room_id"}
-        if set(data) - {"csrf_token"} != fields:
-            raise ValueError("請只填寫討論室、日期和起訖時間。")
+        optional = set() if booking else {"invitees", "agree_to_waitlist"}
+        if not fields.issubset(data) or set(data) - fields - optional - {"csrf_token"}:
+            raise ValueError("請確認預約欄位完整，且未加入其他欄位。")
         if not isinstance(data["room_id"], str) or not data["room_id"].strip():
             raise ValueError("請選擇討論室。")
         values = {key: str(data[key]) for key in fields}
+        if not booking:
+            if not request.is_json:
+                values.update({key: data[key] for key in optional if key in data})
+            invitees, consent = _invitation_fields(data)
         slot = _parse_slot(values)
     except ValueError as exc:
         return _booking_page(values, booking, error=str(exc), code=400)
@@ -351,6 +442,10 @@ def booking_form(booking_id=None):
                 result = booking_service.modify_booking(
                     booking_id, actor, room_id, slot, now=g.now, session=db.session()
                 )
+            elif invitees:
+                result = invitation_service.create_pending_booking(
+                    room_id, slot, actor, invitees, agree_to_waitlist=consent, now=g.now, session=db.session()
+                )
             else:
                 result = booking_service.create_booking(room_id, slot, actor, now=g.now, session=db.session())
         except booking_service.BookingError as exc:
@@ -363,6 +458,8 @@ def booking_form(booking_id=None):
         return _booking_page(values, booking, error=error, code=409)
     if booking:
         return _success(key, status, "預約已修改，參與名單不變。")
+    if status == BookingStatus.PENDING_CONFIRMATION:
+        return _success(key, status, "邀請已送出，待全員接受後才會確認預約。目前尚未占房。", 201)
     return _success(key, status, "預約已成立。", 201)
 
 

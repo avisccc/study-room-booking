@@ -28,13 +28,15 @@
             {% endif %}
             {% if row.reason %}<small>{{ row.reason }}</small>{% endif %}
             {% if row.status == 'PENDING_CONFIRMATION' %}
-              <small>尚未占房。{% if row.owner %}如需修改，請取消後重新建立。{% endif %}</small>
+              <small>尚未占房。{{ '已同意' if row.agree_to_waitlist else '未同意' }}全員接受後遇時段衝突轉候補。{% if row.owner %}如需修改，請取消後重新建立。{% endif %}</small>
             {% endif %}
           </div>
           <div class="status">
             <span class="{{ 'free' if row.status in ['BOOKED','CHECKED_IN','PROMOTED'] else 'busy' if row.status in ['WAITING','PENDING_CONFIRMATION'] else '' }}">{{ labels[row.status] }}</span>
           </div>
-          {% if row.owner and row.status in ['BOOKED','PENDING_CONFIRMATION'] %}
+          {% if row.pending_invitation_id %}
+            <a class="reply-link" href="{{ url_for('student.invitations', _anchor='invite-' ~ row.pending_invitation_id) }}">回覆邀請</a>
+          {% elif row.owner and row.status in ['BOOKED','PENDING_CONFIRMATION'] %}
             <div class="actions">
               {% if row.status == 'BOOKED' %}
                 <a href="{{ url_for('student.booking_form', booking_id=row.id) }}">修改</a>
