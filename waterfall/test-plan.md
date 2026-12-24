@@ -51,7 +51,7 @@
 | PEN-04 | FR-39、FR-40 | 分別以手動減點至低於 3、自動恢復至低於 3、以及時間到達停權期限處理有效停權。 | 手動減點立即解禁並記手動原因；自動恢復不提前解禁；自然到期依期限解除並記自然原因，三種結果可區分。 | 自動測試：test_penalty_service.py::test_auto_decay_does_not_lift_suspension_early_but_manual_deduct_does，通過 | 待測 |
 | NOT-01 | FR-44、NFR-13 | 對同一業務事件、通知類型、收件者重複觸發；另對不同收件者及不同事件觸發。 | 相同三元組只有一筆；不同收件者或事件可各有通知；失敗重試沿用原紀錄。 | 自動測試：test_notification_service.py::test_dedup_fail_without_rollback_and_retry_audit，通過<br>自動測試：test_booking_eligibility_integration.py::test_group_waitlist_lifecycle_with_three_students，通過 | 待測 |
 | REC-01 | FR-33、FR-37、FR-48 | 對同一逾時未到場預約重複執行 reconcile。 | 狀態只轉一次、預約者只加 1 點、參與者不加點、通知與設備關閉不重複。 | 自動測試：test_booking_lifecycle_service.py::test_check_in_boundaries_and_no_show_idempotency，通過<br>自動測試：test_student_devices.py::test_no_show_rollback_then_retry_commits_only_target_once，通過 | 待測 |
-| REC-02 | FR-42、FR-48 | 分別以特定房間／時段查詢與無關頁面觸發 reconcile。 | 只處理 scope 內到期狀態及必要提醒；無關頁面不掃描全站、不發提醒。 | 自動測試：test_booking_lifecycle_service.py::test_reminders_only_triggered_by_librarian_query，通過<br>自動測試：test_booking_lifecycle_service.py::test_reconcile_waitlist_ids_and_mixed_scope，通過<br>自動測試：test_plan_bookings.py::test_rec02_unrelated_pages_never_reconcile_or_remind，通過<br>自動測試：test_plan_bookings.py::test_rec02_room_slot_search_releases_overdue_booking，失敗<br>失敗原因：以公開的 /rooms、/api/rooms 查詢特定時段時未補算逾時未到場（/student/rooms 正常） | 待測 |
+| REC-02 | FR-42、FR-48 | 分別以特定房間／時段查詢與無關頁面觸發 reconcile。 | 只處理 scope 內到期狀態及必要提醒；無關頁面不掃描全站、不發提醒。 | 自動測試：test_booking_lifecycle_service.py::test_reminders_only_triggered_by_librarian_query，通過<br>自動測試：test_booking_lifecycle_service.py::test_reconcile_waitlist_ids_and_mixed_scope，通過<br>自動測試：test_plan_bookings.py::test_rec02_unrelated_pages_never_reconcile_or_remind，通過<br>自動測試：test_plan_bookings.py::test_rec02_room_slot_search_releases_overdue_booking，失敗<br>失敗原因：以公開的 /rooms、/api/rooms 查詢特定時段時未補算逾時未到場（/student/rooms 正常） | 不通過 |
 | REC-03 | FR-34、FR-47、FR-48 | 對已到期 CHECKED_IN 預約重複 reconcile。 | 只完成一次並使設備關閉；其他房間設備不變。 | 自動測試：test_booking_lifecycle_service.py::test_auto_complete_at_end_time，通過<br>自動測試：test_student_devices.py::test_check_in_activate_repeat_and_finish，通過 | 待測 |
 
 ## 5 非功能驗證待補
@@ -79,7 +79,7 @@
 | RM-02 | FR-04 | 同時指定容量、設備標籤、日期與時段搜尋。 | 結果都符合所選條件；該時段不可使用的房間不列為可預約。 | 自動測試：test_plan_bookings.py::test_rm02_combined_search_uses_every_condition，通過 | 待測 |
 | RM-03 | FR-05 | 館員新增及修改房間；容量輸入 0；對有有效預約的房間嘗試停用，並把容量縮小到低於該預約總人數。 | 合法新增與修改成功；容量 0、停用及縮小容量均被拒絕，原預約不變。 | 自動測試：test_plan_bookings.py::test_rm03_create_update_and_protect_active_booking，通過 | 待測 |
 | RM-04 | FR-06 | 修改無預約房間的開放時間；再把有有效預約的房間改成不涵蓋該預約的時間。 | 前者成功，查詢結果同步更新；後者被拒絕，開放時間與預約不變。 | 自動測試：test_plan_bookings.py::test_rm04_schedule_change_updates_search_and_protects_booking，通過 | 待測 |
-| RM-05 | FR-07 | 館員分別依日期、討論室、時段查詢預約。 | 顯示正確的預約者、參與者與狀態；不影響範圍外的房間與日期。 | 自動測試：test_plan_bookings.py::test_rm05_filters_by_date_room_and_hours_within_scope，通過<br>自動測試：test_plan_bookings.py::test_rm05_shows_who_the_participants_are，失敗<br>失敗原因：館員頁面與 API 只提供參與者人數，看不到參與者是誰 | 待測 |
+| RM-05 | FR-07 | 館員分別依日期、討論室、時段查詢預約。 | 顯示正確的預約者、參與者與狀態；不影響範圍外的房間與日期。 | 自動測試：test_plan_bookings.py::test_rm05_filters_by_date_room_and_hours_within_scope，通過<br>自動測試：test_plan_bookings.py::test_rm05_shows_who_the_participants_are，失敗<br>失敗原因：館員頁面與 API 只提供參與者人數，看不到參與者是誰 | 不通過 |
 
 ### 6.2 預約、邀請與候補
 
