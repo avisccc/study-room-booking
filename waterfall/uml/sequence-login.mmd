@@ -1,0 +1,36 @@
+sequenceDiagram
+    autonumber
+    actor User as 學生／館員
+    participant Web as Flask 登入頁面
+    participant CSRF as CSRF 防護
+    participant Identity as IdentityService
+    participant DB as PostgreSQL
+    participant Session as Session 機制
+
+    User->>Web: GET /login
+    Web-->>User: 登入表單＋CSRF token
+    User->>Web: POST 帳號、密碼、CSRF token
+    Web->>CSRF: 驗證 token
+    alt token 無效
+        CSRF-->>User: 400 拒絕
+    else token 有效
+        Web->>Identity: authenticate(username, password)
+        Identity->>DB: 依 username 查 UserAccount
+        DB-->>Identity: passwordHash、role、studentId、isActive
+        Identity->>Identity: 安全雜湊比較
+        alt 帳號不存在／停用／密碼錯誤
+            Identity-->>Web: AuthenticationError
+            Web-->>User: 帳號或密碼錯誤（不揭露原因）
+        else 驗證成功
+            Identity->>Session: 清除舊狀態並建立新 SessionContext
+            Session-->>Web: Session cookie
+            Web-->>User: 依 STUDENT／LIBRARIAN 導向首頁
+        end
+    end
+
+    User->>Web: POST /logout＋CSRF token
+    Web->>CSRF: 驗證 token
+    Web->>Identity: endSession(currentSession)
+    Identity->>Session: 撤銷／清除登入狀態
+    Web-->>User: 導向登入頁
+
