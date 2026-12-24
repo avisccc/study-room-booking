@@ -16,7 +16,7 @@ from app.models import (
     Booking, BookingInvitation, BookingStatus, InvitationStatus, StudyRoom, WaitlistEntry, WaitlistStatus,
 )
 from app.services import auth_service, booking_lifecycle_service as lifecycle, notification_service, room_service
-from app.services import booking_service, invitation_service, student_records
+from app.services import booking_service, invitation_service, student_records, waitlist_service
 from app.services.availability_policy import AvailabilityPolicy, Violation
 from app.services.time_slot import TimeSlot
 
@@ -247,13 +247,17 @@ def rooms():
 
 @student.get("/records")
 @student.get("/api/records", endpoint="api_records")
-def records():
+@student.get("/waitlist", endpoint="waitlist", defaults={"waitlist_only": True})
+@student.get("/api/waitlist", endpoint="api_waitlist", defaults={"waitlist_only": True})
+def records(waitlist_only=False):
     actor = g.student.student_db_id
     page = request.args.get("page", "1")
     if not page.isascii() or not page.isdecimal() or len(page) > 9 or int(page) < 1:
         return _error("頁碼須為正整數。", 400)
     page = int(page)
-    keys, more = student_records.page_keys(actor, page, now=g.now, session=db.session())
+    keys, more = student_records.page_keys(
+        actor, page, now=g.now, session=db.session(), waitlist_only=waitlist_only
+    )
     scope = _exact_scope(
         tuple(key.id for key in keys if key.due and key.kind == "booking"),
         tuple(key.id for key in keys if key.due and key.kind == "waitlist"),
@@ -261,8 +265,9 @@ def records():
     with student_operation(scope):
         rows = student_records.load_page(actor, keys, campus=g.campus, session=db.session())
     if _api():
-        return {"records": rows, "page": page, "has_next": more, "csrf_token": generate_csrf()}
-    return render_template("student/records.html", rows=rows, page=page, more=more)
+        key = "waitlist" if waitlist_only else "records"
+        return {key: rows, "page": page, "has_next": more, "csrf_token": generate_csrf()}
+    return render_template("student/records.html", rows=rows, page=page, more=more, waitlist_only=waitlist_only)
 
 
 @student.get("/invitations")
@@ -365,8 +370,10 @@ def _invitation_fields(data):
     return keys, consent
 
 
-def _booking_page(values, booking=None, *, cancel=False, error=None, code=200):
+def _booking_page(values, booking=None, *, cancel=False, error=None, code=200, can_waitlist=False):
     if _api():
+        if can_waitlist:
+            return {"error": error, "can_waitlist": True}, code
         return _error(error, code)
     options = [] if cancel else room_service.list_study_rooms(_room_filter(), session=db.session())
     original = None
@@ -378,16 +385,16 @@ def _booking_page(values, booking=None, *, cancel=False, error=None, code=200):
             "pending": booking.status == BookingStatus.PENDING_CONFIRMATION,
         }
     return render_template(
-        "student/booking_form.html", original=original, cancel=cancel, values=values,
+        "student/booking_form.html", original=original, cancel=cancel, values=values, can_waitlist=can_waitlist,
         options=sorted((r for r in options if r.is_active), key=lambda r: r.name), error=error,
     ), code
 
 
-def _success(booking_id, status, message, code=200, **details):
+def _success(key, status, message, code=200, *, target="student.records", **details):
     if _api():
-        return {"id": booking_id, "status": status.value, "message": message, **details}, code
+        return {"id": key, "status": status.value, "message": message, **details}, code
     flash(message, "success")
-    return redirect(url_for("student.records"), code=303)
+    return redirect(url_for(target), code=303)
 
 
 @student.get("/bookings/new")
@@ -436,6 +443,7 @@ def booking_form(booking_id=None):
     room_id = values["room_id"]
     scope = _room_scope((room_id,), slot, requester_id=actor)
     error = None
+    can_waitlist = False
     with student_operation(scope) as ids:
         try:
             if booking:
@@ -451,11 +459,12 @@ def booking_form(booking_id=None):
         except booking_service.BookingError as exc:
             # 業務拒絕發生於命令寫入前，仍須提交相關補算及通知。
             error = str(exc)
+            can_waitlist = booking is None and not invitees and exc.only_room_conflict
         else:
             ids.extend(result.enqueued_notification_ids)
             key, status = result.booking.id, result.booking.status
     if error:
-        return _booking_page(values, booking, error=error, code=409)
+        return _booking_page(values, booking, error=error, code=409, can_waitlist=can_waitlist)
     if booking:
         return _success(key, status, "預約已修改，參與名單不變。")
     if status == BookingStatus.PENDING_CONFIRMATION:
@@ -502,3 +511,85 @@ def cancel_booking(booking_id):
     if error:
         return _error(error, 409)
     return _success(booking_id, BookingStatus.CANCELLED, "待確認申請已取消。" if pending else "預約已取消。")
+
+
+@student.get("/waitlist/new")
+@student.post("/waitlist")
+@student.post("/api/waitlist", endpoint="api_join_waitlist")
+def join_waitlist():
+    actor = g.student.student_db_id
+    preview = request.method == "GET"
+    try:
+        data = request.args if preview else _input()
+        fields = {"room_id", "date", "start", "end"}
+        if not fields.issubset(data) or set(data) - fields - {"csrf_token", "agree_to_waitlist"}:
+            raise ValueError("單人候補僅需討論室、日期、起訖時間與候補意向。")
+        room_id = data["room_id"]
+        if not isinstance(room_id, str) or not room_id.strip():
+            raise ValueError("請選擇討論室。")
+        if not preview:
+            consent = data.get("agree_to_waitlist")
+            if not (consent is True if request.is_json else consent == "1"):
+                raise ValueError("請明確同意加入候補。")
+        values = {key: str(data[key]) for key in fields}
+        slot = _parse_slot(values)
+        if slot.start <= g.now:
+            raise ValueError("候補開始時間須晚於現在。")
+    except ValueError as exc:
+        return _error(str(exc), 400)
+
+    scope = _room_scope((room_id,), slot, requester_id=actor)
+    with student_operation(scope) as ids:
+        if preview:
+            check = AvailabilityPolicy.check(room_id, slot, actor, now=g.now, session=db.session())
+            if not check.only_room_conflict:
+                if check.available:
+                    return _error("此時段已空出，請重新查詢並直接預約。", 409)
+                return _error("無法候補：" + "、".join(sorted(v.value for v in check.violations)), 409)
+            name = db.session.scalar(select(StudyRoom.name).where(StudyRoom.id == room_id))
+            return render_template(
+                "student/waitlist.html", room=name, values=values,
+                start=g.campus.to_taipei(slot.start), end=g.campus.to_taipei(slot.end),
+            )
+        # 送出時由服務鎖定後重驗。多人名單只能由全員接受的邀請流程建立。
+        try:
+            result = waitlist_service.join_waitlist(
+                room_id, slot, actor, agree_to_waitlist=True, now=g.now, session=db.session()
+            )
+        except waitlist_service.WaitlistError as exc:
+            return _error(str(exc), 409)
+        ids.extend(result.enqueued_notification_ids)
+        key, status = result.entry.id, result.entry.status
+    return _success(key, status, "已加入候補，尚未取得預約。", 201, target="student.waitlist")
+
+
+@student.post("/waitlist/<waitlist_id>/withdraw")
+@student.post("/api/waitlist/<waitlist_id>/withdraw", endpoint="api_withdraw_waitlist")
+def withdraw_waitlist(waitlist_id):
+    actor = g.student.student_db_id
+    entry = db.session.execute(
+        select(WaitlistEntry.status, (WaitlistEntry.start_time <= g.now).label("due"))
+        .where(WaitlistEntry.id == waitlist_id, WaitlistEntry.requester_id == actor)
+    ).one_or_none()
+    if entry is None:
+        return _error("找不到本人的候補。", 404)
+    if entry.status != WaitlistStatus.WAITING:
+        return _error("候補已結案，無法退出。", 409)
+    try:
+        if set(_input()) - {"csrf_token"}:
+            raise ValueError("退出候補無須提供其他欄位。")
+    except ValueError as exc:
+        return _error(str(exc), 400)
+
+    scope = _exact_scope((), (waitlist_id,)) if entry.due else None
+    with student_operation(scope) as ids:
+        try:
+            result = waitlist_service.withdraw_waitlist(waitlist_id, actor, now=g.now, session=db.session())
+        except waitlist_service.WaitlistError as exc:
+            # 補算可能已使本筆失效，仍須提交狀態及待寄通知。
+            return _error("已到開始時間，候補已失效。" if entry.due else str(exc), 409)
+        ids.extend(result.enqueued_notification_ids)
+        status = result.entry.status
+        if status == WaitlistStatus.EXPIRED:
+            return _error("已到開始時間，候補已失效。", 409)
+    return _success(waitlist_id, status, "已退出候補，紀錄已保留。", target="student.waitlist")

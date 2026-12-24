@@ -107,18 +107,24 @@ textarea { display: block; width: 100%; margin-top: 8px; padding: 10px 12px; res
 .reply summary { color: #a2352b; text-align: center; padding: 10px; cursor: pointer }
 .reply .danger { margin-top: 10px }
 .reply-link { justify-self: end; font-weight: 600 }
+.queue-link { display: inline-block; margin: 6px 0 0 10px; font-weight: 600; font-size: 14px }
+.withdraw { justify-self: end; max-width: 180px }
+.withdraw summary { color: #a2352b; font-weight: 600; padding: 8px 0; cursor: pointer; text-align: right }
+.withdraw form { padding: 0; border: none; box-shadow: none }
+.withdraw button { margin-top: 8px; padding: 0 18px; width: 100% }
 @media (max-width: 930px) {
   .bar { gap: 14px }
   .fields, .booking-panel .fields { grid-template-columns: repeat(2, minmax(0, 1fr)) }
   .record { grid-template-columns: minmax(0, 1fr) auto; gap: 10px }
   .record .status { grid-area: 1 / 2 }
   .record .roster { grid-column: 1 / -1 }
+  .withdraw { grid-column: 1 / -1; max-width: none }
   .actions { grid-column: 1 / -1; border-top: 1px dashed var(--border); padding-top: 6px }
   button { grid-column: 1 / -1 }
   article { grid-template-columns: 1.3fr 1fr 1fr }
   .equipment { grid-row: 2; grid-column: 1 / -1 }
 }
-@media (max-width: 760px) {
+@media (max-width: 850px) {
   .bar { min-height: 62px; gap: 10px; padding-top: 14px; flex-wrap: wrap }
   .student { gap: 4px; font-size: 14px }
   .student .logout button { padding: 0 3px }
@@ -128,6 +134,9 @@ textarea { display: block; width: 100%; margin-top: 8px; padding: 10px 12px; res
   nav a { padding-inline: 2px }
   .invitation { grid-template-columns: minmax(0, 1fr) }
   .reply-link { grid-column: 1 / -1 }
+}
+@media (max-width: 360px) {
+  nav { font-size: 14px; gap: 0 }
 }
 @media (max-width: 620px) {
   main { padding-top: 22px }
