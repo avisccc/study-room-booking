@@ -1,0 +1,94 @@
+{% extends "base.html" %}
+{% block title %}館員預約管理｜討論室預約系統{% endblock %}
+{% block content %}
+<div class="card">
+  <h1 style="font-size: 1.35rem; margin-top: 0;">館員預約管理與狀態補算</h1>
+  <p style="font-size: 0.88rem; color: #475569; margin-top: -0.35rem;">
+    查詢時僅針對篩選範圍內的預約、候補與相關學生執行狀態補算與提醒（FR-42、FR-48）。
+  </p>
+  <form method="get" action="{{ url_for('bookings.manage_bookings_page') }}">
+    <div class="grid">
+      <div>
+        <label>查詢日期（台北）</label>
+        <input type="date" name="date" value="{{ selected_date }}">
+      </div>
+      <div>
+        <label>討論室</label>
+        <select name="room_id">
+          <option value="">全部房間</option>
+          {% for room in rooms %}
+            <option value="{{ room.id }}" {% if room.id == selected_room_id %}selected{% endif %}>
+              {{ room.name }}（{{ room.capacity }} 人）
+            </option>
+          {% endfor %}
+        </select>
+      </div>
+      <div>
+        <label>開始小時（0–23）</label>
+        <input type="number" name="start_hour" min="0" max="23" value="{{ selected_start_hour }}" placeholder="可留空">
+      </div>
+      <div>
+        <label>結束小時（1–24）</label>
+        <input type="number" name="end_hour" min="1" max="24" value="{{ selected_end_hour }}" placeholder="可留空">
+      </div>
+    </div>
+    <button type="submit" style="margin-top: 0.75rem;">查詢並補算範圍狀態</button>
+  </form>
+  {% if reconcile_summary and (reconcile_summary.expired_pending_ids or reconcile_summary.marked_no_show_ids or reconcile_summary.completed_ids or reconcile_summary.expired_waitlist_ids or reconcile_summary.enqueued_notification_ids) %}
+    <div style="margin-top: 0.75rem; font-size: 0.85rem; color: #334155;">
+      本次補算：待確認逾期 {{ reconcile_summary.expired_pending_ids | length }}、
+      未到場 {{ reconcile_summary.marked_no_show_ids | length }}、
+      到期完成 {{ reconcile_summary.completed_ids | length }}、
+      候補失效 {{ reconcile_summary.expired_waitlist_ids | length }}、
+      新產生通知 {{ reconcile_summary.enqueued_notification_ids | length }}。
+    </div>
+  {% endif %}
+</div>
+
+{% for b in bookings %}
+  <div class="card">
+    <div style="display: flex; justify-content: space-between; flex-wrap: wrap; gap: 0.5rem;">
+      <div>
+        <strong>{{ b.room.name if b.room else b.room_id }}</strong>｜
+        {{ b.start_time | taipei_dt }} ～ {{ b.end_time | taipei_dt }}
+        <div style="font-size: 0.88rem; color: #475569; margin-top: 0.2rem;">
+          預約者：{{ b.requester.name }}（{{ b.requester.student_id }}）
+          {% if b.participants %}｜參與者 {{ b.participants | length }} 人{% endif %}
+          {% if b.checked_in_at %}｜報到時間：{{ b.checked_in_at | taipei_dt }}{% endif %}
+        </div>
+        {% if b.status_reason %}
+          <div style="font-size: 0.83rem; color: #64748b; margin-top: 0.15rem;">備註：{{ b.status_reason }}</div>
+        {% endif %}
+      </div>
+      <div style="text-align: right;">
+        {% if b.status.value == 'CHECKED_IN' or b.status.value == 'COMPLETED' %}
+          <span class="badge ok">{{ b.status.value }}</span>
+        {% elif b.status.value == 'NO_SHOW' or b.status.value == 'CANCELLED' %}
+          <span class="badge off">{{ b.status.value }}</span>
+        {% else %}
+          <span class="badge">{{ b.status.value }}</span>
+        {% endif %}
+        <div style="margin-top: 0.5rem;">
+          {% if b.status.value == 'BOOKED' %}
+            <form class="inline-form" method="post" action="{{ url_for('bookings.check_in_form', booking_id=b.id) }}">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <input type="hidden" name="date" value="{{ selected_date }}">
+              <input type="hidden" name="room_id" value="{{ selected_room_id }}">
+              <button type="submit">辦理報到</button>
+            </form>
+          {% elif b.status.value == 'CHECKED_IN' %}
+            <form class="inline-form" method="post" action="{{ url_for('bookings.complete_early_form', booking_id=b.id) }}">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <input type="hidden" name="date" value="{{ selected_date }}">
+              <input type="hidden" name="room_id" value="{{ selected_room_id }}">
+              <button type="submit" class="danger">提前結束</button>
+            </form>
+          {% endif %}
+        </div>
+      </div>
+    </div>
+  </div>
+{% else %}
+  <div class="card">目前篩選範圍內沒有預約紀錄。</div>
+{% endfor %}
+{% endblock %}

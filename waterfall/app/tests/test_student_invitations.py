@@ -1,4 +1,4 @@
-"""A07 / INV-01～03。web 替代 C 介面，邀請、成立、遞補與 CSRF 走實際程式。"""
+"""A07 / INV-01～03。使用實際邀請、生命週期補算、遞補與 CSRF。"""
 
 import re
 from datetime import timedelta
@@ -11,7 +11,7 @@ from app.extensions import db
 from app.models import (
     Booking, BookingStatus, InvitationStatus, NotificationRecord, StudyRoom, WaitlistEntry,
 )
-from app.services import auth_service, invitation_service
+from app.services import auth_service
 
 CREATE = "/student/api/bookings"
 INBOX = "/student/api/invitations"
@@ -25,12 +25,6 @@ def student(web, actor):
 
 @pytest.fixture
 def headers(web):
-    def reconcile(scope, *, now, session):
-        return invitation_service.expire_overdue_pending_bookings(
-            booking_ids=scope.booking_ids, now=now, session=session
-        )
-
-    web.reconcile.side_effect = reconcile
     return {"X-CSRFToken": web.client.get(INBOX).json["csrf_token"]}
 
 

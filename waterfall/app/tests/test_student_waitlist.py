@@ -1,7 +1,6 @@
-"""A08 / PR 4。實際邀請、候補、取消遞補及 CSRF，web 替代尚未整合的共用服務。"""
+"""A08 / PR 4。使用實際邀請、候補、生命週期補算、取消遞補及 CSRF。"""
 
 import re
-from dataclasses import dataclass
 from datetime import timedelta
 from html import unescape
 from urllib.parse import parse_qs, urlsplit
@@ -14,7 +13,7 @@ from app.extensions import db
 from app.models import (
     Booking, BookingStatus, NotificationRecord, WaitlistEntry, WaitlistParticipant, WaitlistStatus,
 )
-from app.services import auth_service, booking_lifecycle_service as lifecycle, waitlist_service
+from app.services import auth_service
 
 QUEUE = "/student/api/waitlist"
 BOOK = "/student/api/bookings"
@@ -152,27 +151,8 @@ def test_group_invitation_waitlist_cancel_promote_and_records(app, web, headers,
             ))) == ["a", "c"]
 
 
-@pytest.fixture
-def scoped_expiry(web, monkeypatch):
-    # 共用服務尚未支援精確候補範圍，只在測試提供約定的介面。
-    if not hasattr(lifecycle.ReconcileScope, "waitlist_ids"):
-        @dataclass(frozen=True)
-        class Scope(lifecycle.ReconcileScope):
-            waitlist_ids: tuple[str, ...] | None = None
-
-        monkeypatch.setattr(lifecycle, "ReconcileScope", Scope)
-
-    def reconcile(scope, *, now, session):
-        assert scope.booking_ids == () and scope.room_ids is None
-        return waitlist_service.expire_overdue_waitlist_entries(
-            waitlist_ids=scope.waitlist_ids, now=now, session=session
-        )
-
-    web.reconcile.side_effect = reconcile
-
-
 @pytest.mark.parametrize("trigger", ["view", "withdraw"])
-def test_expiry_only_for_target_once(app, web, headers, slot, occupied, scoped_expiry, trigger):
+def test_expiry_only_for_target_once(app, web, headers, slot, occupied, trigger):
     key = join(web, headers)
     with app.app_context():
         db.session.add(WaitlistParticipant(waitlist_entry_id=key, student_id="c"))
@@ -189,20 +169,25 @@ def test_expiry_only_for_target_once(app, web, headers, slot, occupied, scoped_e
         row, = web.client.get(QUEUE).json["waitlist"]
         assert row["status"] == "EXPIRED"
     assert web.client.post(withdraw, json={}, headers=headers).status_code == 409
-    assert web.reconcile.call_count == 1 and web.reconcile.call_args.args[0].waitlist_ids == (key,)
+    web.reconcile.assert_called_once()
+    scope = web.reconcile.call_args.args[0]
+    assert scope.waitlist_ids == (key,) and scope.booking_ids == () and scope.room_ids is None
     assert web.dispatch.call_count == 1 and len(web.dispatch.call_args.args[0]) == 2
     with app.app_context():
         assert db.session.get(WaitlistEntry, "unrelated").status == WaitlistStatus.WAITING
         assert sorted(db.session.scalars(select(NotificationRecord.recipient_id))) == ["a", "c"]
 
 
-def test_missing_scope_support_never_falls_back_to_entire_room(web, headers, occupied, slot, monkeypatch):
+def test_expiry_failure_rolls_back_and_does_not_withdraw(app, web, headers, occupied, slot):
     key = join(web, headers)
     web.clock.now.return_value = slot(10, 12).start
-    monkeypatch.setattr(lifecycle, "ReconcileScope", object)
+    web.deps.enqueue.side_effect = OperationalError("", {}, Exception("unavailable"))
     assert web.client.get(QUEUE).status_code == 503
     assert web.client.post(f"{QUEUE}/{key}/withdraw", json={}, headers=headers).status_code == 503
-    web.reconcile.assert_not_called()
+    web.dispatch.assert_not_called()
+    with app.app_context():
+        assert db.session.get(WaitlistEntry, key).status == WaitlistStatus.WAITING
+        assert db.session.scalar(select(NotificationRecord)) is None
 
 
 @pytest.mark.parametrize("failure", ["enqueue", "dispatch"])

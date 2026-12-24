@@ -1,4 +1,4 @@
-"""#58 × #59：使用實際資格、通知及 Mock Mail 服務。僅使用記憶體資料庫。"""
+"""學生端整合 #58～#60 的登入、資格、補算與 Mock Mail。僅使用記憶體資料庫。"""
 
 import re
 from datetime import timedelta
@@ -12,7 +12,7 @@ from app.models import (
     Booking, BookingStatus, NotificationRecord, NotificationStatus, PenaltyPointItem, Student,
     SuspensionRecord, WaitlistEntry, WaitlistStatus,
 )
-from app.services import booking_service, invitation_service, waitlist_service
+from app.services import booking_lifecycle_service, booking_service, invitation_service, waitlist_service
 from app.time_utils import FixedClock
 
 
@@ -27,14 +27,14 @@ def occupied(period):
     )
 
 
-def login_student(app):
+def login_student(app, actor="a"):
     with app.app_context():
-        db.session.get(Student, "a").password_hash = generate_password_hash("test-pw")
+        db.session.get(Student, actor).password_hash = generate_password_hash("test-pw")
         db.session.commit()
     client = app.test_client()
     token = re.search(r'name="csrf_token" value="([^"]+)"', client.get("/login").text)[1]
     login = client.post("/login", data={
-        "csrf_token": token, "role": "STUDENT", "account": "no-a", "password": "test-pw",
+        "csrf_token": token, "role": "STUDENT", "account": f"no-{actor}", "password": "test-pw",
     })
     assert login.status_code == 302 and login.location.endswith("/student/rooms")
     assert client.get(login.location).status_code == 200
@@ -118,6 +118,105 @@ def test_invitation_and_waitlist_dispatch_eligibility_notices(app, now, slot, ac
         assert sorted((n.notification_type, n.recipient_id) for n in notices) == expected
         assert all(n.status == NotificationStatus.SENT and n.last_attempt_at for n in notices)
         assert (db.session.scalar(select(WaitlistEntry)) is not None) == (action == "join" and busy)
+
+
+@pytest.mark.parametrize("action", ["cancel", "view", "withdraw"])
+def test_group_waitlist_lifecycle_with_three_students(app, now, slot, action):
+    app.config.update(CLOCK=FixedClock(now))
+    owner, owner_headers = login_student(app)
+    holder, holder_headers = login_student(app, "b")
+    guest, guest_headers = login_student(app, "c")
+    data = {"room_id": "r1", "date": "2026-12-24", "start": 10, "end": 12}
+    bookings = "/student/api/bookings"
+    queue = "/student/api/waitlist"
+    busy = holder.post(bookings, json=data, headers=holder_headers)
+    assert busy.status_code == 201
+    pending = owner.post(bookings, headers=owner_headers, json={
+        **data, "invitees": ["no-c"], "agree_to_waitlist": True,
+    })
+    assert pending.json["status"] == "PENDING_CONFIRMATION"
+    invitation, = guest.get("/student/api/invitations").json["invitations"]
+    reply = guest.post(
+        f"/student/api/invitations/{invitation['pending_invitation_id']}/accept", json={}, headers=guest_headers
+    )
+    assert reply.json["waitlisted"] is True
+    waiting, = owner.get(queue).json["waitlist"]
+    assert waiting["status"] == "WAITING" and waiting["participants"] == ["c"]
+
+    if action == "cancel":
+        cancel = holder.post(f"{bookings}/{busy.json['id']}/cancel", json={}, headers=holder_headers)
+        assert cancel.status_code == 200
+        expected = "PROMOTED"
+        for client in (owner, guest):
+            rows = client.get("/student/api/records").json["records"]
+            booked, = [row for row in rows if row["status"] == "BOOKED"]
+            assert booked["requester"] == "a" and booked["participants"] == ["c"]
+    else:
+        app.config.update(CLOCK=FixedClock(slot(10, 12).start))
+        expected = "EXPIRED"
+        if action == "withdraw":
+            url = f"{queue}/{waiting['id']}/withdraw"
+            assert owner.post(url, json={}, headers=owner_headers).status_code == 409
+    for _ in range(2):
+        row, = owner.get(queue).json["waitlist"]
+        assert row["status"] == expected
+    with app.app_context():
+        notices = db.session.scalars(select(NotificationRecord)).all()
+        assert all(n.status == NotificationStatus.SENT for n in notices)
+        for kind in ("WAITLIST_JOINED", f"WAITLIST_{expected}"):
+            assert sorted(n.recipient_id for n in notices if n.notification_type == kind) == ["a", "c"]
+
+
+def test_records_reconcile_pending_invitation_and_waitlist_on_same_page(app, now, slot):
+    app.config.update(CLOCK=FixedClock(now))
+    client, _ = login_student(app)
+    period = slot(10, 12)
+    with app.app_context():
+        invitation_service.create_pending_booking("r2", period, "b", ["no-a"], now=now, session=db.session())
+        for actor in ("a", "c"):
+            db.session.add(WaitlistEntry(
+                id=actor, requester_id=actor, room_id="r1", start_time=period.start, end_time=period.end,
+            ))
+        db.session.commit()
+    app.config.update(CLOCK=FixedClock(period.start))
+    for _ in range(2):
+        records = client.get("/student/api/records").json["records"]
+        assert sorted(r["status"] for r in records) == ["CANCELLED", "EXPIRED"]
+    with app.app_context():
+        assert db.session.get(WaitlistEntry, "c").status == WaitlistStatus.WAITING
+        notices = db.session.scalars(select(NotificationRecord)).all()
+        assert sorted((n.notification_type, n.recipient_id) for n in notices
+                      if n.status == NotificationStatus.SENT) == [
+            ("BOOKING_CANCELLED", "a"), ("BOOKING_CANCELLED", "b"), ("WAITLIST_EXPIRED", "a"),
+        ]
+
+
+def test_room_search_expires_waitlist_but_only_librarian_query_triggers_reminder(app, now, slot):
+    app.config.update(CLOCK=FixedClock(now))
+    client, _ = login_student(app)
+    period = slot(10, 12)
+    with app.app_context():
+        booking = occupied(period)
+        booking.status = BookingStatus.CHECKED_IN
+        booking.checked_in_at = period.start
+        db.session.add(booking)
+        db.session.add(WaitlistEntry(
+            id="due", requester_id="a", room_id="r1", start_time=period.start, end_time=period.end,
+        ))
+        db.session.commit()
+    current = period.end - timedelta(minutes=5)
+    app.config.update(CLOCK=FixedClock(current))
+    assert client.get("/student/rooms?date=2026-12-24&start=11&end=12").status_code == 200
+    with app.app_context():
+        assert db.session.get(WaitlistEntry, "due").status == WaitlistStatus.EXPIRED
+        notice, = db.session.scalars(select(NotificationRecord)).all()
+        assert notice.notification_type == "WAITLIST_EXPIRED" and notice.status == NotificationStatus.SENT
+        result = booking_lifecycle_service.query_bookings_for_librarian_with_notifications(
+            room_id="r1", now=current, session=db.session()
+        )
+        reminder_id, = result.reconcile_result.enqueued_notification_ids
+        reminder = db.session.get(NotificationRecord, reminder_id)
+        assert reminder.notification_type == "END_REMINDER" and reminder.recipient_id == "b"
 
 
 @pytest.mark.parametrize("outcome", ["booked", "cancelled", "waitlisted"])

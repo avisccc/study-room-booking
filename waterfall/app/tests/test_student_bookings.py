@@ -1,4 +1,4 @@
-"""A06 與 PR 3。使用真實 A01～A05 服務、Flask Session 與 CSRF，C 介面由 web 替代。"""
+"""A06 與 PR 3。使用實際 A01～A05 服務、生命週期補算、Flask Session 與 CSRF。"""
 
 import re
 from dataclasses import dataclass
@@ -15,7 +15,7 @@ from app.models import (
     Booking, BookingInvitation, BookingParticipant, BookingStatus, InvitationStatus,
     NotificationRecord, WaitlistEntry, WaitlistParticipant, WaitlistStatus,
 )
-from app.services import auth_service, invitation_service, room_service
+from app.services import auth_service, room_service
 
 RECORDS = "/student/api/records"
 CREATE = "/student/api/bookings"
@@ -249,16 +249,11 @@ def test_pending_cancel_and_preserve_expiry_on_denial(app, web, headers, slot, a
     assert "取消後重新建立" in web.client.get("/student/records").text
     web.clock.now.return_value = period.start - timedelta(seconds=0 if at_start else 1)
 
-    def reconcile(scope, *, now, session):
-        assert scope.booking_ids == ("mine",)
-        return invitation_service.expire_overdue_pending_bookings(
-            booking_ids=scope.booking_ids, now=now, session=session
-        )
-
-    web.reconcile.side_effect = reconcile
     response = web.client.post(CREATE + "/mine/cancel", json={}, headers=headers)
     assert response.status_code == (409 if at_start else 200)
     assert web.reconcile.call_count == int(at_start)
+    if at_start:
+        assert web.reconcile.call_args.args[0].booking_ids == ("mine",)
     with app.app_context():
         booking = db.session.get(Booking, "mine")
         assert booking.status == BookingStatus.CANCELLED and ("逾期" in booking.status_reason) == at_start
@@ -273,7 +268,8 @@ def test_quota_and_overlap_scoped_before_rejected_write_still_commit(app, web, s
     seed(app, slot(5, 9), actor="b", room="r2", key="other")
     seed(app, slot(8, 9), actor="b", key="busy")
 
-    def reconcile(scope, *, now, session):
+    def reconcile(scope, *, now, include_reminders, session):
+        assert include_reminders is False
         assert set(scope.booking_ids) == {"overlap", "quota"} and scope.room_ids is None
         for key in scope.booking_ids:
             session.get(Booking, key).status = BookingStatus.NO_SHOW
@@ -331,17 +327,11 @@ def test_records_expire_only_visible_invitations_once(app, web, slot):
         seed(app, period, key=key, actor="b", status=BookingStatus.PENDING_CONFIRMATION, invitees=[invited])
     web.clock.now.return_value = period.start
 
-    def reconcile(scope, *, now, session):
-        assert scope.booking_ids == ("mine",)
-        return invitation_service.expire_overdue_pending_bookings(
-            booking_ids=scope.booking_ids, now=now, session=session
-        )
-
-    web.reconcile.side_effect = reconcile
     for _ in range(2):
         record, = web.client.get(RECORDS).json["records"]
         assert record["status"] == "CANCELLED" and record["invitations"][0]["status"] == "CLOSED"
     web.reconcile.assert_called_once()
+    assert web.reconcile.call_args.args[0].booking_ids == ("mine",)
     web.dispatch.assert_called_once()
     with app.app_context():
         assert db.session.get(Booking, "other").status == BookingStatus.PENDING_CONFIRMATION

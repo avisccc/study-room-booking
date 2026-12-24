@@ -93,9 +93,11 @@ def student_operation(scope):
     ids = []
     try:
         if scope is not None:
-            result = lifecycle.reconcile_bookings_in_scope(scope, now=g.now, session=session)
-            # 舊版 ReconcileResult 尚無通知欄位，不能猜測或掃描其他事件的待寄紀錄。
-            ids.extend(getattr(result, "enqueued_notification_ids", ()))
+            # FR-42：開始與結束提醒只由館員查詢觸發。
+            result = lifecycle.reconcile_bookings_in_scope(
+                scope, now=g.now, include_reminders=False, session=session
+            )
+            ids.extend(result.enqueued_notification_ids)
             session.flush()
         yield ids
         session.commit()
@@ -139,13 +141,8 @@ def _room_scope(room_ids, slot, *, requester_id=None):
 def _exact_scope(bookings, waiting=(), *, room_ids=None):
     if not bookings and not waiting:
         return None
-    filters = dict(room_ids=room_ids, booking_ids=bookings)
-    if hasattr(lifecycle.ReconcileScope, "waitlist_ids"):
-        filters["waitlist_ids"] = waiting
-    elif waiting:
-        # 不可退回以整間房為範圍，否則會讓無關候補失效。
-        raise NotImplementedError("ReconcileScope 尚未支援指定候補")
-    return lifecycle.ReconcileScope(**filters)
+    # 保留空 tuple，避免只查預約或候補時擴大另一類紀錄的範圍。
+    return lifecycle.ReconcileScope(room_ids=room_ids, booking_ids=bookings, waitlist_ids=waiting)
 
 
 def _query_values():

@@ -159,6 +159,7 @@ def web(app, monkeypatch, booking_dependencies):
         client=client, clock=app.config["CLOCK"], deps=booking_dependencies,
         auth=replace(auth_service, "require_student", side_effect=require),
         rooms=replace(room_service, "list_study_rooms", side_effect=list_rooms),
-        reconcile=replace(lifecycle, "reconcile_bookings_in_scope", return_value=lifecycle.ReconcileResult([], [], [], [])),
+        # 預設執行真正的範圍補算，並保留呼叫紀錄供測試核對 ID。
+        reconcile=replace(lifecycle, "reconcile_bookings_in_scope", side_effect=lifecycle.reconcile_bookings_in_scope),
         dispatch=replace(notification_service, "dispatch_notifications", return_value=[]),
     )
