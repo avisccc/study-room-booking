@@ -64,7 +64,19 @@ def booking_notice(db, key, kind):
     event = f"booking:{key}"
     if kind == "預約修改":
         event += ":" + uuid4().hex
-    notify(db, event, kind, user, f"預約 #{key} · {room} · {day} {start}–{end} · {kind}")
+    recipients = {user}
+
+    for row in db.execute("""
+        SELECT username FROM reservation_members
+        WHERE reservation_id = ?
+    """, (key,)).fetchall():
+        recipients.add(row[0])
+
+    for recipient in recipients:
+        notify(
+            db, event, kind, recipient,
+            f"預約 #{key} · {room} · {day} {start}–{end} · {kind}"
+        )
 
 
 def reminders(db, rows, day, now, mode):
@@ -89,12 +101,36 @@ def reminders(db, rows, day, now, mode):
     return visible
 
 
-def inbox(path, user, staff=None):
+def inbox(path, user, staff=None, *, with_invites=False):
     with closing(connect(path, named=True)) as db:
         if staff:
             return db.execute("""SELECT n.*, r.mail_id AS seen FROM notifications n
                 LEFT JOIN staff_reads r ON r.mail_id=n.id AND r.staff=?
                 ORDER BY n.created DESC""", (staff,)).fetchall()
+        if with_invites and user is not None:
+            return db.execute("""
+                SELECT n.*, r.mail_id AS seen,
+                       m.request_id AS invitation_id,
+                       m.status AS member_status,
+                       CASE
+                           WHEN i.status = 'pending'
+                            AND (i.slot_date || 'T' || i.start_time) <= ?
+                           THEN 'expired'
+                           ELSE i.status
+                       END AS invitation_status
+                FROM notifications n
+                LEFT JOIN notification_reads r
+                    ON r.mail_id = n.id
+                LEFT JOIN invitation_requests i
+                    ON n.kind = '多人預約邀請'
+                   AND n.event_key = ('invitation:' || i.id)
+                LEFT JOIN invitation_members m
+                    ON m.request_id = i.id
+                   AND m.username = n.recipient
+                WHERE n.recipient = ?
+                ORDER BY n.created DESC
+            """, (stamp(), user)).fetchall()
+
         sql = "SELECT * FROM notifications"
         if user is not None:
             sql = """SELECT n.*, r.mail_id AS seen FROM notifications n

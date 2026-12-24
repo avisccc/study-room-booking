@@ -29,6 +29,35 @@
 .desk.inbox .event{display:flex;justify-content:flex-start;gap:8px}
 .desk.inbox .event span{margin-left:auto}
 .desk.inbox details{margin-top:8px}
+.invite-actions{
+    display:flex;
+    gap:10px;
+    flex-wrap:wrap;
+    margin-top:12px;
+}
+.invite-actions button{
+    padding:9px 16px;
+    border-radius:8px;
+    border:1px solid #17604a;
+    background:#17604a;
+    color:white;
+    font-size:14px;
+    cursor:pointer;
+}
+.invite-actions button.reject{
+    background:white;
+    color:#a33b35;
+    border-color:#d7b5b1;
+}
+.invite-result{
+    display:inline-block;
+    margin-top:10px;
+    padding:5px 10px;
+    border-radius:8px;
+    background:#edf3ef;
+    color:#365c4d;
+    font-size:14px;
+}
 </style>
 {% set icons = {
  '預約成立': ('mint','M4 12l5 5L20 6'),
@@ -71,6 +100,43 @@
         </div>
         {% if admin %}<small>{{ item.created[:19].replace('T',' ') }} · 收件者 {{ item.recipient }}</small>{% endif %}
         <p>{{ item.body }}</p>
+
+{% if not admin and item.kind == '多人預約邀請' and item.invitation_id %}
+    {% if item.invitation_status == 'pending' and item.member_status == 'pending' %}
+        <form class="invite-actions"
+              method="post"
+              action="{{ url_for('group.index') }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="id" value="{{ item.invitation_id }}">
+            <input type="hidden" name="return_to" value="notifications">
+
+            <button type="submit" name="action" value="accept">
+                接受邀請
+            </button>
+
+            <button class="reject" type="submit"
+                    name="action" value="reject">
+                拒絕邀請
+            </button>
+        </form>
+    {% else %}
+        <span class="invite-result">
+            {% if item.member_status == 'rejected' %}
+                已拒絕
+            {% elif item.invitation_status == 'confirmed' %}
+                預約已成立
+            {% elif item.invitation_status == 'expired' %}
+                邀請已逾期
+            {% elif item.invitation_status == 'cancelled' %}
+                邀請已結束
+            {% elif item.member_status == 'accepted' %}
+                已接受，等待其他成員
+            {% else %}
+                邀請已結束
+            {% endif %}
+        </span>
+    {% endif %}
+{% endif %}
 {% if admin %}
 <details><summary>寄送資訊</summary>
 <small>事件 {{ item.event_key }}<br>最近嘗試 {{ item.attempted[:19].replace('T',' ') if item.attempted else '尚未寄送' }}</small>

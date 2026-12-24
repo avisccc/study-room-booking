@@ -246,7 +246,24 @@
         .booking-tabs a[aria-current]{color:white;background:#17634e}
         .penalty-note{display:block;color:#983b2c;font-size:13px;margin-top:4px}
         @media(max-width:420px){.booking-tabs a{padding:9px 6px;font-size:13px}}
-    </style>
+    
+        .waitlist-form {
+            display:flex;
+            flex-direction:column;
+            gap:6px;
+            margin:0;
+        }
+        .weekly .time-grid .waitlist-join {
+            background:#17604a;
+            color:white;
+            border:1px solid #17604a;
+            border-radius:8px;
+            cursor:pointer;
+        }
+        .weekly .time-grid .waitlist-join:hover {
+            background:#123d31;
+        }
+</style>
     {% include "_student_style.html" %}
     <style>
         .records a.device-control-link {
@@ -453,6 +470,26 @@
                             <button type="button" class="book" aria-haspopup="dialog"
                                 data-room="{{ room }}" data-date="{{ day }}"
                                 data-start="{{ hour.start_time }}" data-end="{{ hour.end_time }}">{{ hour.start_time }}–{{ hour.end_time }}</button>
+                            {% elif hour.reserved and day ~ 'T' ~ hour.start_time > schedule_now %}
+                            <form method="post"
+                                  action="{{ url_for('group.index') }}"
+                                  class="waitlist-form">
+                                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                <input type="hidden" name="action" value="join">
+                                <input type="hidden" name="room" value="{{ room }}">
+                                <input type="hidden" name="date" value="{{ day }}">
+                                <input type="hidden" name="start_time" value="{{ hour.start_time }}">
+                                <input type="hidden" name="end_time" value="{{ hour.end_time }}">
+
+                                <button type="button" disabled>
+                                    {{ hour.start_time }}–{{ hour.end_time }}
+                                    <small class="status reserved">已預約</small>
+                                </button>
+
+                                <button type="submit" class="waitlist-join">
+                                    加入候補
+                                </button>
+                            </form>
                             {% else %}
                             <button type="button" disabled>{{ hour.start_time }}–{{ hour.end_time }}<small class="status reserved">{{ '已預約' if hour.reserved else '已開始' }}</small></button>
                             {% endif %}

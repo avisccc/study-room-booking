@@ -7,6 +7,7 @@ from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 from uuid import uuid4
 from devices import init_devices
+from group_booking import init_group_booking, promote_waitlist
 
 MIN_CHANGE_NOTICE = timedelta(hours=3)
 
@@ -241,6 +242,7 @@ def init_schedule(db_path, *, demo=False):
         init_attendance(connection)
         init_mail(connection)
         init_devices(connection)
+        init_group_booking(connection)
         connection.execute("""
             CREATE TABLE IF NOT EXISTS room_status (
                 room TEXT PRIMARY KEY,
@@ -320,7 +322,11 @@ def _opening_covers_range(connection, room, day, start_time, end_time):
     return covered_until >= end_time
 
 
-def reservation_error(connection, username, target, now, exclude_id=None):
+def reservation_error(
+    connection, username, target, now,
+    exclude_id=None, *, waitlist=False,
+    pending=False, ignore_occupied=False
+):
     room, slot_date, start_time, end_time = target
     try:
         start = datetime.fromisoformat(f"{slot_date}T{start_time}")
@@ -350,8 +356,50 @@ def reservation_error(connection, username, target, now, exclude_id=None):
     settle(connection, now, """(room=? AND slot_date=? AND start_time<? AND end_time>?)
            OR username=?""",
            (room, slot_date, end_time, start_time, username))
+    if waitlist:
+        conflict = connection.execute("""
+            SELECT 1 FROM reservations
+            WHERE cancelled_at IS NULL
+              AND id NOT IN (
+                  SELECT booking_id FROM reservation_outcomes
+              )
+              AND room = ?
+              AND slot_date = ?
+              AND start_time < ?
+              AND ? < end_time
+            LIMIT 1
+        """, (
+            room, slot_date, end_time, start_time
+        )).fetchone()
+
+        if not conflict:
+            return "目前沒有有效預約衝突，請直接預約。"
+
+        return None
+    if waitlist:
+        conflict = connection.execute("""
+            SELECT 1 FROM reservations
+            WHERE cancelled_at IS NULL
+              AND id NOT IN (
+                  SELECT booking_id FROM reservation_outcomes
+              )
+              AND room = ?
+              AND slot_date = ?
+              AND start_time < ?
+              AND ? < end_time
+            LIMIT 1
+        """, (
+            room, slot_date, end_time, start_time
+        )).fetchone()
+
+        if not conflict:
+            return "目前沒有有效預約衝突，請直接預約。"
+
+        return None
     if exclude_id is None and refresh(connection, username, now).until:
         return "目前停權中，無法建立新預約。"
+    if pending:
+        return None
     occupied = connection.execute(
         """
         SELECT 1 FROM reservations
@@ -366,7 +414,7 @@ def reservation_error(connection, username, target, now, exclude_id=None):
         """,
         (exclude_id, exclude_id, room, slot_date, end_time, start_time, room, slot_date, end_time, start_time),
     ).fetchone()
-    if occupied:
+    if occupied and not ignore_occupied:
         return "這個時段已被預約，請選擇其他時段。"
     active_count, day_seconds = connection.execute(
         """
@@ -431,6 +479,7 @@ def cancel_reservation(db_path, username, room, slot_date, start_time, reservati
             (now.isoformat(timespec="seconds"), row[0]),
         )
         booking_notice(connection, row[0], "預約取消")
+        promote_waitlist(connection, room, now)
     return True, None
 
 
@@ -453,6 +502,19 @@ def reschedule_reservation(db_path, username, reservation_id, target):
         error = reservation_error(connection, username, target, now, exclude_id=reservation_id)
         if error:
             return True, error
+        members = [
+            row[0] for row in connection.execute("""
+                SELECT username FROM reservation_members
+                WHERE reservation_id = ?
+            """, (reservation_id,)).fetchall()
+        ]
+
+        if members:
+            from invitations import capacity_error
+            error = capacity_error(connection, target[0], members)
+            if error:
+                return True, error
+
         if datetime.fromisoformat(f"{target[1]}T{target[2]}") < earliest:
             return True, "新時段開始時間也必須距現在至少 3 小時。"
         connection.execute(
@@ -666,6 +728,30 @@ def save_room(db_path, original, name, capacity, equipment):
             return "找不到原討論室，請重新整理。"
         if name != original and name in rooms:
             return "討論室名稱已存在。"
+        if original:
+            oversized = db.execute("""
+                SELECT 1 FROM reservations r
+                WHERE r.room = ?
+                  AND r.cancelled_at IS NULL
+                  AND NOT EXISTS (
+                      SELECT 1 FROM reservation_outcomes o
+                      WHERE o.booking_id = r.id
+                  )
+                  AND (r.slot_date || 'T' || r.end_time) > ?
+                  AND (
+                      SELECT COUNT(*) FROM reservation_members m
+                      WHERE m.reservation_id = r.id
+                  ) + 1 > ?
+                LIMIT 1
+            """, (
+                original,
+                local_now().isoformat(),
+                int(capacity)
+            )).fetchone()
+
+            if oversized:
+                return "新容量不足以容納既有有效預約。"
+
         if original and original != name:
             for table in (
                 "room_status",
@@ -675,6 +761,8 @@ def save_room(db_path, original, name, capacity, equipment):
                 "weekly_hours",
                 "device_states",
                 "device_logs",
+                "invitation_requests",
+                "waitlist_entries",
             ):                
                 db.execute(
                     f"UPDATE {table} SET room = ? WHERE room = ?",
