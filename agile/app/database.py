@@ -1,3 +1,4 @@
+from student_identity import init_student_identities
 import os
 from contextlib import closing
 from werkzeug.security import generate_password_hash
@@ -17,6 +18,8 @@ def init_db():
                 role TEXT NOT NULL
             )
         """)
+        
+        init_student_identities(db)
         for role in ("student", "admin"):
             name = role + "01"
             if not db.execute("SELECT id FROM users WHERE username = ?", (name,)).fetchone():

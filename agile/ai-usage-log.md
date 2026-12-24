@@ -27,3 +27,7 @@
 | 12/24 | hsichunyin | agile | ChatGPT | 智慧空間長期使用與設備數據分析 | 接受並驗證 | 延伸既有設備及預約紀錄 | 未量化 |
 | 12/24 | hsichunyin | agile | ChatGPT | 統計圖表、熱力圖及 CSV 匯出 | 接受 | 完成本機操作驗收 | 未量化 |
 | 12/24 | hsichunyin | agile | ChatGPT | 合成展示資料與分析功能自動化測試 | 接受並驗證 | SQLite 與 PostgreSQL 測試通過 | 未量化 |
+| 12/24 | hsichunyin | agile | ChatGPT | 多人邀請與候補功能實作 | 接受並驗證 | 沿用現有預約架構 | 未量化 |
+| 12/24 | hsichunyin | agile | ChatGPT | 通知中心及首頁操作改善 | 接受 | 本機網頁操作驗收 | 未量化 |
+| 12/24 | hsichunyin | agile | ChatGPT | 自動化測試及多人預約整合修正 | 接受並驗證 | SQLite 與 PostgreSQL 測試通過 | 未量化 |
+| 12/24 | hsichunyin | agile | ChatGPT | UML 循序圖及開發紀錄 | 接受 | 依實際實作及測試結果整理 | 未量化 |

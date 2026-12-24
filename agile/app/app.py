@@ -11,6 +11,7 @@ from flask import Flask, render_template, request, session, redirect, url_for, f
 import os
 import json
 from functools import wraps
+from group_routes import create_group_blueprint
 
 from weekly_schedule import (
     recent_room_changes, set_weekly, weekly_rules, check_in, save_room, book_slot, cancel_reservation, init_schedule, local_now, local_today,
@@ -580,7 +581,7 @@ def notifications():
     init_schedule(DB_PATH)
     admin = session["role"] == "admin"
     return render_template("notifications.html", admin=admin,
-                           items=inbox(DB_PATH, None, session["username"]) if admin else inbox(DB_PATH, session["username"]))
+                           items=inbox(DB_PATH, None, session["username"]) if admin else inbox(DB_PATH, session["username"], with_invites=True))
 
 
 @app.post("/notifications/<key>/retry")
@@ -727,6 +728,9 @@ def logout():
     session.clear()
     return redirect(url_for("home"))
 
+app.register_blueprint(
+    create_group_blueprint(lambda: DB_PATH)
+)
 
 # 啟動 Flask
 if __name__ == "__main__":
