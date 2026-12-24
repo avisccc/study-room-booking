@@ -37,6 +37,7 @@
         <a href="{{ url_for('penalties.my_penalties_page') }}">我的點數</a>
         <a href="{{ url_for('notifications.my_notifications_page') }}">我的通知</a>
       {% elif current_user and current_user.role == 'LIBRARIAN' %}
+        <a href="{{ url_for('bookings.manage_bookings_page') }}">預約管理</a>
         <a href="{{ url_for('rooms.manage_rooms_page') }}">房間管理</a>
         <a href="{{ url_for('penalties.manage_penalties_page') }}">違規點數</a>
         <a href="{{ url_for('notifications.manage_notifications_page') }}">通知中心</a>
