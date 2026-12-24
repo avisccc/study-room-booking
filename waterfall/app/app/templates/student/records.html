@@ -1,0 +1,58 @@
+{% extends 'student/base.html' %}
+{% block title %}我的紀錄{% endblock %}
+{% block content %}
+  {% set labels = {
+    'PENDING_CONFIRMATION':'待確認', 'BOOKED':'已預約', 'CHECKED_IN':'已報到',
+    'CANCELLED':'已取消', 'COMPLETED':'已完成', 'NO_SHOW':'未到場',
+    'WAITING':'候補中', 'PROMOTED':'已遞補', 'WITHDRAWN':'已退出', 'EXPIRED':'已失效',
+    'PENDING':'未回覆', 'ACCEPTED':'已接受', 'REJECTED':'已拒絕', 'CLOSED':'已結束'
+  } %}
+  <div class="heading">
+    <h1>我的紀錄</h1>
+    <span class="local">{{ icon('clock') }}台北時間 {{ g.local_now.strftime('%m/%d %H:%M') }}</span>
+  </div>
+  {% if rows %}
+    <div class="list">
+      {% for row in rows %}
+        <article class="record">
+          <div>
+            <h3>{{ row.room }}</h3>
+            <div class="period">{{ row.start[:10]|replace('-', '/') }}　{{ row.start[11:16] }} – {% if row.end[:10] != row.start[:10] %}隔日 {% endif %}{{ row.end[11:16] }}</div>
+            <strong>{{ row.roles|join('、') }}</strong>
+          </div>
+          <div class="roster">
+            <p>預約者　{{ row.requester }}</p>
+            {% if row.participants %}<p>參與者　{{ row.participants|join('、') }}</p>{% endif %}
+            {% if row.invitations %}
+              <p>邀請　{% for invite in row.invitations %}{{ invite.name }}（{{ labels[invite.status] }}）{% if not loop.last %}、{% endif %}{% endfor %}</p>
+            {% endif %}
+            {% if row.reason %}<small>{{ row.reason }}</small>{% endif %}
+            {% if row.status == 'PENDING_CONFIRMATION' %}
+              <small>尚未占房。{% if row.owner %}如需修改，請取消後重新建立。{% endif %}</small>
+            {% endif %}
+          </div>
+          <div class="status">
+            <span class="{{ 'free' if row.status in ['BOOKED','CHECKED_IN','PROMOTED'] else 'busy' if row.status in ['WAITING','PENDING_CONFIRMATION'] else '' }}">{{ labels[row.status] }}</span>
+          </div>
+          {% if row.owner and row.status in ['BOOKED','PENDING_CONFIRMATION'] %}
+            <div class="actions">
+              {% if row.status == 'BOOKED' %}
+                <a href="{{ url_for('student.booking_form', booking_id=row.id) }}">修改</a>
+              {% endif %}
+              <a href="{{ url_for('student.cancel_booking', booking_id=row.id) }}">取消{{ '申請' if row.status == 'PENDING_CONFIRMATION' else '預約' }}</a>
+            </div>
+          {% endif %}
+        </article>
+      {% endfor %}
+    </div>
+  {% else %}
+    <div class="empty"><h3>這一頁沒有紀錄</h3><a href="{{ url_for('student.rooms') }}">查詢討論室</a></div>
+  {% endif %}
+  {% if page > 1 or more %}
+    <div class="pagination" role="navigation" aria-label="紀錄分頁">
+      {% if page > 1 %}<a href="{{ url_for('student.records', page=page-1) }}">上一頁</a>{% endif %}
+      <span>第 {{ page }} 頁</span>
+      {% if more %}<a href="{{ url_for('student.records', page=page+1) }}">下一頁</a>{% endif %}
+    </div>
+  {% endif %}
+{% endblock %}

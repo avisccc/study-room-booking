@@ -1,0 +1,14 @@
+{% macro slot_fields(values) %}
+  <label>日期<input name="date" type="date" value="{{ values.date }}" required></label>
+  {% for key, label, hours in [('start', '開始時間', range(24)), ('end', '結束時間', range(1, 28))] %}
+    <label>{{ label }}
+      <select name="{{ key }}" required>
+        {% for h in hours %}
+          <option value="{{ h }}" {% if values[key] == h|string %}selected{% endif %}>
+            {% if h > 24 %}隔日 {% endif %}{{ '%02d:00'|format(h - 24 if h > 24 else h) }}
+          </option>
+        {% endfor %}
+      </select>
+    </label>
+  {% endfor %}
+{% endmacro %}

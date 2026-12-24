@@ -1,0 +1,84 @@
+{% extends 'student/base.html' %}
+{% block title %}查詢討論室{% endblock %}
+{% macro tag_label(tag) -%}
+  {{ {'whiteboard':'白板', 'monitor':'螢幕', 'power_strip':'延長線', 'projector':'投影機'}.get(tag, tag) }}
+{%- endmacro %}
+{% from 'student/slot_fields.html' import slot_fields %}
+{% block content %}
+  <div class="heading">
+    <h1>查詢討論室</h1>
+    <span class="local">{{ icon('clock') }}台北時間 {{ g.local_now.strftime('%m/%d %H:%M') }}</span>
+  </div>
+  <form method="get" action="{{ url_for('student.rooms') }}" aria-label="查詢條件">
+    <div class="fields">
+      {{ slot_fields(values) }}
+      <label>最低容量（人）
+        <input name="min_capacity" type="number" min="1" step="1" value="{{ values.min_capacity }}" placeholder="不限">
+      </label>
+      <button type="submit">{{ icon('search') }}查詢空房</button>
+    </div>
+    <div class="filters">
+      <div class="tags" role="group" aria-label="設備需求">
+        <span>設備需求</span>
+        {% for tag in tags %}
+        <label class="chip">
+          <input type="checkbox" name="equipment" value="{{ tag }}" {% if tag in values.equipment %}checked{% endif %}>
+          <span>{{ icon('check') }}{{ tag_label(tag) }}</span>
+        </label>
+        {% else %}
+        <span>目前無設備標籤</span>
+        {% endfor %}
+      </div>
+      <a class="reset" href="{{ url_for('student.rooms') }}">重設條件</a>
+    </div>
+    <p class="hint">每次可查詢 1 至 4 小時。跨日請選擇「隔日」結束時間。</p>
+  </form>
+  {% if error %}
+    <p class="error" role="alert">{{ error }}</p>
+  {% else %}
+    <section aria-labelledby="results">
+      <div class="heading results">
+        <h2 id="results">查詢結果 <span>{{ rows|selectattr('available')|list|length }} / {{ rows|length }} 間空閒</span></h2>
+        <div class="period">{{ start.strftime('%Y/%m/%d　%H:%M') }} – {% if end.date() != start.date() %}隔日 {% endif %}{{ end.strftime('%H:%M') }}</div>
+      </div>
+      {% if rows %}
+      <div class="list">
+        {% for row in rows %}
+        <article>
+          <div class="room">
+            <svg class="door" aria-hidden="true" viewBox="0 0 48 48" fill="none">
+              <path d="M12 37V10h20v27M7 37h34" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>
+              <path d="m13 10 14 4v27l-14-4z" fill="currentColor"/>
+              <path d="M16 15l8 2v8l-8-2z" fill="white" opacity=".7"/>
+              <circle cx="24" cy="30" r="1.35" fill="white"/>
+              <path d="M35 17h6v4h-6z" fill="currentColor" opacity=".55"/>
+            </svg>
+            <div><h3>{{ row.name }}</h3><span>{{ icon('person') }}可容納 {{ row.capacity }} 人</span></div>
+          </div>
+          <div class="hours">
+            <strong>開放時間</strong>
+            {% for day, text in row.hours %}
+              <div>{% if row.hours|length > 1 %}{{ day.strftime('%m/%d') }}　{% endif %}{{ text }}</div>
+            {% endfor %}
+          </div>
+          <div class="equipment">
+            {% for tag in row.tags %}<span>{{ tag_label(tag) }}</span>{% else %}無設備標籤{% endfor %}
+          </div>
+          <div class="status">
+            {% if row.available %}<span class="free">空閒</span>
+            {% elif row.occupied %}<span class="busy">已占用</span>
+            {% else %}<span>不可預約</span>{% endif %}
+            {% for reason in row.reasons %}<small>{{ reason }}</small>{% endfor %}
+            {% if row.available %}
+              <a class="reserve" href="{{ url_for('student.booking_form', _method='GET', room_id=row.id, date=values.date, start=values.start, end=values.end) }}" aria-label="預約 {{ row.name }}">預約</a>
+            {% endif %}
+          </div>
+        </article>
+        {% endfor %}
+      </div>
+      {% else %}
+      <div class="empty">{{ icon('search') }}<h3>沒有符合條件的討論室</h3><p>請調整容量或設備需求後再查詢。</p></div>
+      {% endif %}
+    </section>
+  {% endif %}
+{% endblock %}

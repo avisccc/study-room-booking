@@ -114,9 +114,10 @@ def test_student_login_redirect_prefers_student_rooms_when_registered() -> None:
         }
     )
 
-    @app.get("/student/rooms", endpoint="student.rooms")
-    def _dummy_student_rooms() -> str:
-        return "student rooms"
+    if "student.rooms" not in app.view_functions:
+        @app.get("/student/rooms", endpoint="student.rooms")
+        def _dummy_student_rooms() -> str:
+            return "student rooms"
 
     with app.app_context():
         db.create_all()
