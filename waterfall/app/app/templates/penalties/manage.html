@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% block title %}館員違規點數管理｜討論室預約系統{% endblock %}
+{% block content %}
+<h1 style="font-size: 1.35rem; margin-top: 0;">館員違規點數管理</h1>
+{% for ov in overviews %}
+  <div class="card">
+    <div style="display: flex; justify-content: space-between; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 0.6rem;">
+      <strong>{{ ov.student_name }}（{{ ov.student_id }}）</strong>
+      <div>
+        <span class="badge">{{ ov.current_points }} 點</span>
+        {% if ov.is_suspended %}
+          <span class="badge off">停權至 {{ ov.active_suspension_end_at | taipei_dt }}</span>
+        {% else %}
+          <span class="badge ok">正常</span>
+        {% endif %}
+      </div>
+    </div>
+    <form method="post" action="{{ url_for('penalties.adjust_penalty_form', student_db_id=ov.student_db_id) }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <div class="grid">
+        <div>
+          <label>調整點數（整數，可正可負）</label>
+          <input name="delta" type="number" step="1" placeholder="例如 +1 或 -1" required>
+        </div>
+        <div>
+          <label>調整原因（必填）</label>
+          <input name="reason" type="text" placeholder="請填寫調整理由" required>
+        </div>
+      </div>
+      <button type="submit" style="margin-top: 0.6rem;">套用調整</button>
+    </form>
+    {% if ov.adjustment_logs %}
+      <div style="margin-top: 0.75rem; font-size: 0.85rem; color: #475569;">
+        最近調整：{{ ov.adjustment_logs[0].created_at | taipei_dt }}｜
+        {{ ov.adjustment_logs[0].before_points }} → {{ ov.adjustment_logs[0].after_points }} 點（{{ ov.adjustment_logs[0].delta }}）｜
+        {{ ov.adjustment_logs[0].reason }}
+      </div>
+    {% endif %}
+  </div>
+{% else %}
+  <div class="card">目前沒有學生資料。</div>
+{% endfor %}
+{% endblock %}

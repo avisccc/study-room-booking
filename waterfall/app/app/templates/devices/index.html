@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% block title %}虛擬設備狀態｜討論室預約系統{% endblock %}
+{% block content %}
+<div class="card">
+  <h1 style="margin-top: 0; font-size: 1.3rem;">虛擬設備狀態監控介面</h1>
+  <div style="font-size: 0.9rem; color: #475569; margin-bottom: 0.5rem;">
+    本介面獨立呈現各討論室門禁與電源的模擬狀態（FR-45）；啟用控制須由已報到預約之預約者本人於有效時段發起。
+  </div>
+</div>
+
+<div class="grid">
+  {% for d in devices %}
+    <div class="card" style="margin-bottom: 0;">
+      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.5rem;">
+        <strong>{{ d.room.name if d.room else d.room_id }} — {{ d.name }}</strong>
+        {% if d.is_activated %}
+          <span class="badge ok">開啟中</span>
+        {% else %}
+          <span class="badge off">已關閉</span>
+        {% endif %}
+      </div>
+      <div style="font-size: 0.88rem; color: #475569;">
+        <div>最後動作：{{ d.last_control_action }}</div>
+        <div>觸發原因：{{ d.trigger_reason or '—' }}</div>
+        <div>更新時間（台北）：{{ d.updated_at | taipei_dt }}</div>
+      </div>
+    </div>
+  {% else %}
+    <div class="card">目前沒有虛擬設備資料。</div>
+  {% endfor %}
+</div>
+{% endblock %}

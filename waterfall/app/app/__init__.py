@@ -9,11 +9,16 @@ import os
 from app.config import validate_runtime_config
 from app.extensions import csrf, db, migrate
 from app.services.auth_service import get_current_session
+from datetime import datetime, timezone
+from app.time_utils import CampusTime
 
 
 def create_app(test_config: dict[str, Any] | None = None) -> Flask:
+    from app.routes.devices import devices_bp
+    from app.routes.notifications import notifications_bp
+    from app.routes.penalties import penalties_bp
     load_dotenv()
-
+    
     app = Flask(__name__)
     app.config.from_object("app.config.Config")
     if "SECRET_KEY" in os.environ:
@@ -36,7 +41,9 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
 
     app.register_blueprint(auth_bp)
     app.register_blueprint(rooms_bp)
-
+    app.register_blueprint(penalties_bp)
+    app.register_blueprint(notifications_bp)
+    app.register_blueprint(devices_bp)
     @app.before_request
     def load_current_user() -> None:
         g.current_user = None
@@ -61,4 +68,10 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
     def health() -> tuple[Any, int]:
         return jsonify({"status": "ok", "service": "waterfall-study-room-booking"}), 200
 
+    @app.template_filter("taipei_dt")
+    def format_taipei_dt(value: datetime | None) -> str:
+        if value is None:
+            return "—"
+        aware = value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value
+        return CampusTime.to_taipei(aware).strftime("%Y-%m-%d %H:%M")
     return app
