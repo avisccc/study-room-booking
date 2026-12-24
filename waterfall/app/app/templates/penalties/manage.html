@@ -2,10 +2,16 @@
 {% block title %}館員違規點數管理｜討論室預約系統{% endblock %}
 {% block content %}
 <h1 style="font-size: 1.35rem; margin-top: 0;">館員違規點數管理</h1>
+<p style="font-size: 0.88rem; color: #475569; margin-top: -0.35rem;">
+  此清單僅顯示資料庫目前狀態快照，不會觸發全校學生補算；點選「檢視／補算」或調整點數時，才會針對單一學生執行補算。
+</p>
 {% for ov in overviews %}
   <div class="card">
     <div style="display: flex; justify-content: space-between; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 0.6rem;">
-      <strong>{{ ov.student_name }}（{{ ov.student_id }}）</strong>
+      <strong>
+        {{ ov.student_name }}（{{ ov.student_id }}）
+        <a href="{{ url_for('penalties.librarian_student_penalty_detail_page', student_db_id=ov.student_db_id) }}" style="font-size: 0.85rem; font-weight: 500; margin-left: 0.4rem;">檢視／補算</a>
+      </strong>
       <div>
         <span class="badge">{{ ov.current_points }} 點</span>
         {% if ov.is_suspended %}

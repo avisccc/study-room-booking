@@ -2,7 +2,18 @@
 {% block title %}我的違規點數｜討論室預約系統{% endblock %}
 {% block content %}
 <div class="card">
-  <h1 style="margin-top: 0; font-size: 1.3rem;">我的違規點數與停權狀態</h1>
+  <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 0.75rem;">
+    <h1 style="margin: 0; font-size: 1.3rem;">
+      {% if is_librarian_view %}
+        {{ overview.student_name }}（{{ overview.student_id }}）違規點數與停權狀態
+      {% else %}
+        我的違規點數與停權狀態
+      {% endif %}
+    </h1>
+    {% if is_librarian_view %}
+      <a href="{{ url_for('penalties.manage_penalties_page') }}" style="font-size: 0.9rem;">← 返回學生清單</a>
+    {% endif %}
+  </div>
   <div class="grid">
     <div>
       <div style="font-size: 0.9rem; color: #475569;">目前有效點數</div>

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from collections import defaultdict
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 
@@ -155,10 +156,11 @@ def _fmt_taipei(dt: datetime) -> str:
 
 def _expire_natural_suspensions(
     sess: Session, student_db_id: str, current_now: datetime
-) -> tuple[int, list[SuspensionRecord]]:
+) -> tuple[int, list[SuspensionRecord], list[str]]:
     active = _get_active_suspensions(sess, student_db_id)
     expired_count = 0
     still_active: list[SuspensionRecord] = []
+    enqueued_ids: list[str] = []
     for rec in active:
         end_utc = _as_utc(rec.end_at)
         if current_now >= end_utc:
@@ -166,9 +168,24 @@ def _expire_natural_suspensions(
             rec.ended_at = end_utc
             rec.end_reason = SuspensionEndReason.NATURAL_EXPIRY
             expired_count += 1
+            enq = enqueue_notification(
+                SendNotificationInput(
+                    recipient_id=student_db_id,
+                    business_event_key=f"suspension-expired:{rec.id}",
+                    notification_type="SUSPENSION_UPDATED",
+                    content=(
+                        f"您的停權期間已於 {_fmt_taipei(end_utc)} 自然到期解除，"
+                        "目前已恢復預約資格。"
+                    ),
+                ),
+                now=current_now,
+                session=sess,
+            )
+            if not enq.deduplicated:
+                enqueued_ids.append(enq.record.id)
         else:
             still_active.append(rec)
-    return expired_count, still_active
+    return expired_count, still_active, enqueued_ids
 
 
 def sync_student_penalties_and_suspension(
@@ -222,7 +239,11 @@ def sync_student_penalties_and_suspension(
     if not active_items:
         student.last_auto_decay_at = None
 
-    expired_count, still_active = _expire_natural_suspensions(sess, student.id, current_now)
+    expired_count, still_active, susp_exp_nids = _expire_natural_suspensions(
+        sess, student.id, current_now
+    )
+    enqueued_ids.extend(susp_exp_nids)
+
     active_end = _as_utc(still_active[0].end_at) if still_active else None
     next_decay_preview = (
         _compute_next_decay_at(active_items[0], student.last_auto_decay_at)
@@ -278,9 +299,8 @@ def _apply_suspension_on_point_added(
     event_key_suffix: str,
     trigger_label: str,
 ) -> tuple[bool, datetime | None, list[str]]:
-    _, still_active = _expire_natural_suspensions(sess, student.id, current_now)
+    _, still_active, enqueued_ids = _expire_natural_suspensions(sess, student.id, current_now)
     active_end = _as_utc(still_active[0].end_at) if still_active else None
-    enqueued_ids: list[str] = []
 
     if current_points < SUSPENSION_THRESHOLD:
         return False, active_end, enqueued_ids
@@ -364,7 +384,9 @@ def add_no_show_penalty_point(
     ).scalar_one_or_none()
     if existing is not None:
         active_items = _get_active_point_items(sess, student.id)
-        active_susps = [s for s in _get_active_suspensions(sess, student.id) if _as_utc(s.end_at) > current_now]
+        active_susps = [
+            s for s in _get_active_suspensions(sess, student.id) if _as_utc(s.end_at) > current_now
+        ]
         return NoShowPenaltyResult(
             point_item=existing,
             added=False,
@@ -392,7 +414,9 @@ def add_no_show_penalty_point(
             select(PenaltyPointItem).where(PenaltyPointItem.source_booking_id == cleaned_booking_id)
         ).scalar_one()
         active_items = _get_active_point_items(sess, student.id)
-        active_susps = [s for s in _get_active_suspensions(sess, student.id) if _as_utc(s.end_at) > current_now]
+        active_susps = [
+            s for s in _get_active_suspensions(sess, student.id) if _as_utc(s.end_at) > current_now
+        ]
         return NoShowPenaltyResult(
             point_item=existing_race,
             added=False,
@@ -453,7 +477,8 @@ def adjust_student_points_by_librarian(
     FR-36, FR-38, FR-39, FR-49, NFR-12:
     館員手動整數加減點（需填寫原因），紀錄前後／差額／時間／原因並寫入稽核紀錄。
     - 加點：建立獨立 PenaltyPointItem，若 >= 3 啟動或延長停權（取較晚者）。
-    - 減點：FIFO 抵銷，扣至 0 為止（目前為 0 再扣點回傳 400）；若減至 < 3 立即解除停權。
+    - 減點：不得超過目前有效點數（0 點再減或超額減點皆回傳 400 並保留原點數）；
+      以 FIFO 抵銷，若減至 < 3 立即解除停權。
     """
     if isinstance(delta, bool) or not isinstance(delta, int) or delta == 0:
         raise PenaltyError(400, "INVALID_DELTA", "調整點數必須為非 0 整數。")
@@ -471,8 +496,15 @@ def adjust_student_points_by_librarian(
     active_items = _get_active_point_items(sess, student.id)
     before_points = len(active_items)
 
-    if delta < 0 and before_points == 0:
-        raise PenaltyError(400, "POINTS_ALREADY_ZERO", "目前有效點數已為 0，無法再扣減。")
+    if delta < 0:
+        if before_points == 0:
+            raise PenaltyError(400, "POINTS_ALREADY_ZERO", "目前有效點數已為 0，無法再扣減。")
+        if abs(delta) > before_points:
+            raise PenaltyError(
+                400,
+                "EXCEEDS_CURRENT_POINTS",
+                f"扣減點數（{abs(delta)}）不得超過目前有效點數（{before_points}）。",
+            )
 
     susp_updated = False
     active_end: datetime | None = sync_res.active_suspension_end_at
@@ -511,15 +543,14 @@ def adjust_student_points_by_librarian(
         )
         enqueued_ids.extend(susp_nids)
     else:
-        actual_deduct = min(before_points, abs(delta))
-        effective_delta = -actual_deduct
+        actual_deduct = abs(delta)
         after_points = before_points - actual_deduct
 
         adj_log = PointAdjustmentLog(
             student_id=student.id,
             before_points=before_points,
             after_points=after_points,
-            delta=effective_delta,
+            delta=delta,
             reason=cleaned_reason,
             created_at=current_now,
         )
@@ -536,7 +567,10 @@ def adjust_student_points_by_librarian(
             student.last_auto_decay_at = None
 
         if after_points < SUSPENSION_THRESHOLD:
-            _, still_active = _expire_natural_suspensions(sess, student.id, current_now)
+            _, still_active, susp_exp_nids = _expire_natural_suspensions(
+                sess, student.id, current_now
+            )
+            enqueued_ids.extend(susp_exp_nids)
             if still_active:
                 for susp in still_active:
                     susp.is_active = False
@@ -615,7 +649,7 @@ def get_student_penalty_overview(
     *,
     session: Session | None = None,
 ) -> StudentPenaltyOverview:
-    """FR-35: 查詢前先補算該學生點數與自然到期停權，回傳完整檢視資料。"""
+    """FR-35: 查詢單一學生前先補算該學生點數與自然到期停權，回傳完整檢視資料。"""
     sess = _resolve_session(session)
     current_now = _resolve_now(now)
     sync_res = sync_student_penalties_and_suspension(student_db_id, now=current_now, session=sess)
@@ -670,17 +704,78 @@ def list_all_students_penalty_overviews(
     now: datetime | None = None,
     *,
     session: Session | None = None,
-) -> tuple[list[StudentPenaltyOverview], list[str]]:
-    """供館員違規點數管理頁查詢所有學生目前狀態（同步補算，不啟動／重啟停權）。"""
+) -> list[StudentPenaltyOverview]:
+    """
+    FR-48, SDS 5.5:
+    唯讀查詢所有學生目前點數與停權快照，不鎖列、不觸發全校補算、不寫入異動或建立通知；
+    個別學生的補算請呼叫 get_student_penalty_overview() 或 sync_student_penalties_and_suspension()。
+    """
     sess = _resolve_session(session)
     current_now = _resolve_now(now)
-    student_ids = list(
-        sess.execute(select(Student.id).order_by(Student.student_id.asc())).scalars().all()
+    students = list(
+        sess.execute(select(Student).order_by(Student.student_id.asc())).scalars().all()
     )
+    if not students:
+        return []
+
+    student_ids = [s.id for s in students]
+
+    items_by_student: dict[str, list[PenaltyPointItem]] = defaultdict(list)
+    for item in sess.execute(
+        select(PenaltyPointItem)
+        .where(PenaltyPointItem.student_id.in_(student_ids))
+        .order_by(PenaltyPointItem.occurred_at.desc(), PenaltyPointItem.id.desc())
+    ).scalars():
+        items_by_student[item.student_id].append(item)
+
+    susps_by_student: dict[str, list[SuspensionRecord]] = defaultdict(list)
+    for susp in sess.execute(
+        select(SuspensionRecord)
+        .where(SuspensionRecord.student_id.in_(student_ids))
+        .order_by(SuspensionRecord.created_at.desc())
+    ).scalars():
+        susps_by_student[susp.student_id].append(susp)
+
+    logs_by_student: dict[str, list[PointAdjustmentLog]] = defaultdict(list)
+    for log in sess.execute(
+        select(PointAdjustmentLog)
+        .where(PointAdjustmentLog.student_id.in_(student_ids))
+        .order_by(PointAdjustmentLog.created_at.desc())
+    ).scalars():
+        logs_by_student[log.student_id].append(log)
+
     overviews: list[StudentPenaltyOverview] = []
-    all_enqueued: list[str] = []
-    for sid in student_ids:
-        ov = get_student_penalty_overview(sid, now=current_now, session=sess)
-        overviews.append(ov)
-        all_enqueued.extend(ov.enqueued_notification_ids)
-    return overviews, all_enqueued
+    for student in students:
+        point_items = items_by_student[student.id]
+        active_items = sorted(
+            (item for item in point_items if not item.is_offset),
+            key=lambda item: (_as_utc(item.occurred_at), item.id),
+        )
+        suspensions = susps_by_student[student.id]
+        still_active_susps = sorted(
+            (s for s in suspensions if s.is_active and _as_utc(s.end_at) > current_now),
+            key=lambda s: _as_utc(s.end_at),
+            reverse=True,
+        )
+        active_end = _as_utc(still_active_susps[0].end_at) if still_active_susps else None
+        last_decay = _as_utc(student.last_auto_decay_at) if student.last_auto_decay_at else None
+        next_decay = (
+            _compute_next_decay_at(active_items[0], last_decay) if active_items else None
+        )
+        overviews.append(
+            StudentPenaltyOverview(
+                student_db_id=student.id,
+                student_id=student.student_id,
+                student_name=student.name,
+                current_points=len(active_items),
+                is_suspended=(active_end is not None),
+                active_suspension_end_at=active_end,
+                last_auto_decay_at=last_decay,
+                next_auto_decay_at=next_decay,
+                point_items=point_items,
+                suspensions=suspensions,
+                adjustment_logs=logs_by_student[student.id],
+                enqueued_notification_ids=[],
+            )
+        )
+    return overviews

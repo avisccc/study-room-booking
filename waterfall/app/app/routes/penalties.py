@@ -124,7 +124,7 @@ def my_penalties_page() -> Any:
     overview = get_student_penalty_overview(guard.student_db_id, session=db.session)
     db.session.commit()
     _safe_dispatch_after_commit(overview.enqueued_notification_ids)
-    return render_template("penalties/student.html", overview=overview)
+    return render_template("penalties/student.html", overview=overview, is_librarian_view=False)
 
 
 @penalties_bp.get("/api/student/penalties")
@@ -141,7 +141,7 @@ def api_my_penalties() -> Any:
     return jsonify(_overview_to_dict(overview)), 200
 
 
-# ==================== 館員端：違規點數管理（FR-36, FR-49） ====================
+# ==================== 館員端：違規點數管理（FR-36, FR-48, FR-49） ====================
 
 
 @penalties_bp.get("/librarian/penalties")
@@ -150,10 +150,25 @@ def manage_penalties_page() -> Any:
     if not isinstance(guard, SessionIdentity):
         return guard
 
-    overviews, enqueued_ids = list_all_students_penalty_overviews(session=db.session)
-    db.session.commit()
-    _safe_dispatch_after_commit(enqueued_ids)
+    overviews = list_all_students_penalty_overviews(session=db.session)
     return render_template("penalties/manage.html", overviews=overviews)
+
+
+@penalties_bp.get("/librarian/penalties/<student_db_id>")
+def librarian_student_penalty_detail_page(student_db_id: str) -> Any:
+    guard = _guard_librarian_page()
+    if not isinstance(guard, SessionIdentity):
+        return guard
+    try:
+        overview = get_student_penalty_overview(student_db_id, session=db.session)
+        db.session.commit()
+    except PenaltyError as err:
+        db.session.rollback()
+        flash(err.message, "error")
+        return redirect(url_for("penalties.manage_penalties_page"))
+
+    _safe_dispatch_after_commit(overview.enqueued_notification_ids)
+    return render_template("penalties/student.html", overview=overview, is_librarian_view=True)
 
 
 @penalties_bp.post("/librarian/penalties/<student_db_id>/adjust")
@@ -194,10 +209,24 @@ def api_librarian_penalties() -> Any:
     except AuthError as err:
         return jsonify({"error": err.code, "message": err.message}), err.status_code
 
-    overviews, enqueued_ids = list_all_students_penalty_overviews(session=db.session)
-    db.session.commit()
-    _safe_dispatch_after_commit(enqueued_ids)
+    overviews = list_all_students_penalty_overviews(session=db.session)
     return jsonify({"students": [_overview_to_dict(ov) for ov in overviews]}), 200
+
+
+@penalties_bp.get("/api/librarian/penalties/<student_db_id>")
+def api_librarian_student_penalty_detail(student_db_id: str) -> Any:
+    try:
+        require_librarian(_raw_token(), session=db.session)
+        overview = get_student_penalty_overview(student_db_id, session=db.session)
+        db.session.commit()
+    except AuthError as err:
+        return jsonify({"error": err.code, "message": err.message}), err.status_code
+    except PenaltyError as err:
+        db.session.rollback()
+        return jsonify({"error": err.code, "message": err.message}), err.status_code
+
+    _safe_dispatch_after_commit(overview.enqueued_notification_ids)
+    return jsonify(_overview_to_dict(overview)), 200
 
 
 @penalties_bp.post("/api/librarian/penalties/<student_db_id>/adjust")

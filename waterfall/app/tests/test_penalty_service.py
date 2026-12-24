@@ -27,6 +27,7 @@ from app.services.penalty_service import (
     add_no_show_penalty_point,
     adjust_student_points_by_librarian,
     check_student_booking_eligibility,
+    list_all_students_penalty_overviews,
     sync_student_penalties_and_suspension,
 )
 
@@ -72,30 +73,26 @@ def _make_booking(room_id: str, student_id: str, start: datetime) -> Booking:
 def test_multi_cycle_auto_decay_and_baseline_reset(app_ctx) -> None:
     s1, _, _ = app_ctx
     t0 = datetime(2026, 12, 1, 2, 0, tzinfo=timezone.utc)
-    # P1: Day 0, P2: Day 1, P3: Day 2
     p1 = PenaltyPointItem(student_id=s1.id, occurred_at=t0)
     p2 = PenaltyPointItem(student_id=s1.id, occurred_at=t0 + timedelta(days=1))
     p3 = PenaltyPointItem(student_id=s1.id, occurred_at=t0 + timedelta(days=2))
     db.session.add_all([p1, p2, p3])
     db.session.commit()
 
-    # Day 16: 應依序在 Day 7 恢復 P1、在 max(Day 8, Day 14)=Day 14 恢復 P2；P3 下次為 Day 21
     res = sync_student_penalties_and_suspension(s1.id, now=t0 + timedelta(days=16), session=db.session)
     db.session.commit()
     assert res.decayed_count == 2
     assert res.current_points == 1
     assert res.last_auto_decay_at == t0 + timedelta(days=14)
     assert res.next_auto_decay_at == t0 + timedelta(days=21)
-    assert res.active_suspension_end_at is None  # 純查詢/補算不得啟動停權
+    assert res.active_suspension_end_at is None
     assert db.session.query(SuspensionRecord).count() == 0
     assert db.session.query(NotificationRecord).filter_by(notification_type="AUTO_DECAY").count() == 2
 
-    # 再次補算具冪等性
     res_dup = sync_student_penalties_and_suspension(s1.id, now=t0 + timedelta(days=16), session=db.session)
     assert res_dup.decayed_count == 0
     assert res_dup.enqueued_notification_ids == []
 
-    # Day 21: 恢復最後一點 P3 並重設 last_auto_decay_at 為 None
     res_clear = sync_student_penalties_and_suspension(s1.id, now=t0 + timedelta(days=21), session=db.session)
     db.session.commit()
     assert res_clear.decayed_count == 1
@@ -127,13 +124,11 @@ def test_no_show_idempotency_and_suspension_start_extend(app_ctx) -> None:
     assert r3.suspension_updated is True
     assert r3.active_suspension_end_at == t0 + timedelta(days=9)
 
-    # 停權中加點：取既有期限與加點後 +7d 較晚者
     r4 = add_no_show_penalty_point(s1.id, b4.id, occurred_at=t0 + timedelta(days=4), session=db.session)
     db.session.commit()
     assert r4.current_points == 4
     assert r4.active_suspension_end_at == t0 + timedelta(days=11)
 
-    # Day 7 自動恢復抵銷 P1 後點數剩 3（或再往後抵銷至 <3），皆不得提前解除停權
     sync_r = sync_student_penalties_and_suspension(s1.id, now=t0 + timedelta(days=7), session=db.session)
     assert sync_r.active_suspension_end_at == t0 + timedelta(days=11)
 
@@ -141,7 +136,6 @@ def test_no_show_idempotency_and_suspension_start_extend(app_ctx) -> None:
 def test_auto_decay_does_not_lift_suspension_early_but_manual_deduct_does(app_ctx) -> None:
     s1, lib, _ = app_ctx
     t0 = datetime(2026, 12, 1, 2, 0, tzinfo=timezone.utc)
-    # 先加 3 點觸發停權至 Day 7
     res_add = adjust_student_points_by_librarian(
         s1.id, 3, "測試停權", librarian_account_id=lib.id, now=t0, session=db.session
     )
@@ -149,7 +143,6 @@ def test_auto_decay_does_not_lift_suspension_early_but_manual_deduct_does(app_ct
     assert res_add.current_points == 3
     assert res_add.active_suspension_end_at == t0 + timedelta(days=7)
 
-    # 人為把停權延長到 Day 12，驗證 Day 7 自動恢復 1 點（變 2 點）仍不得提前解除停權
     susp = db.session.query(SuspensionRecord).filter_by(student_id=s1.id).one()
     susp.end_at = t0 + timedelta(days=12)
     db.session.commit()
@@ -159,13 +152,30 @@ def test_auto_decay_does_not_lift_suspension_early_but_manual_deduct_does(app_ct
     assert elig.current_points == 2
     assert elig.eligible is False
 
-    # 自然到期標記 NATURAL_EXPIRY
+    # 自然到期標記 NATURAL_EXPIRY 並建立去重通知
     elig_end = check_student_booking_eligibility(s1.id, now=t0 + timedelta(days=12), session=db.session)
     db.session.commit()
     assert elig_end.eligible is True
     assert db.session.get(SuspensionRecord, susp.id).end_reason == SuspensionEndReason.NATURAL_EXPIRY
+    exp_notifs = (
+        db.session.query(NotificationRecord)
+        .filter_by(business_event_key=f"suspension-expired:{susp.id}")
+        .all()
+    )
+    assert len(exp_notifs) == 1
+    assert exp_notifs[0].id in elig_end.enqueued_notification_ids
 
-    # 等 Day 14（抵銷 P2）與 Day 21（抵銷 P3）全部自然歸零後，於 Day 22 重新加 3 點並手動減 1 點至 2 點 -> 立即以 MANUAL_POINT_REDUCTION 解除
+    # 重複檢查不得再新增自然到期通知
+    elig_end_dup = check_student_booking_eligibility(s1.id, now=t0 + timedelta(days=12), session=db.session)
+    assert (
+        db.session.query(NotificationRecord)
+        .filter_by(business_event_key=f"suspension-expired:{susp.id}")
+        .count()
+        == 1
+    )
+    assert elig_end_dup.enqueued_notification_ids == []
+
+    # 等 Day 14（抵銷 P2）與 Day 21（抵銷 P3）全部歸零後，Day 22 加 3 點、Day 23 減 1 點立即解禁
     adjust_student_points_by_librarian(
         s1.id, 3, "再次違規", librarian_account_id=lib.id, now=t0 + timedelta(days=22), session=db.session
     )
@@ -185,10 +195,53 @@ def test_auto_decay_does_not_lift_suspension_early_but_manual_deduct_does(app_ct
     assert db.session.query(PointAdjustmentLog).count() == 3
     assert db.session.query(LibrarianAuditLog).filter_by(action_type=LibrarianActionType.PENALTY_ADJUST).count() == 3
 
-    # 2-5 夾到 0；0 再減點回 400
-    adjust_student_points_by_librarian(s1.id, -5, "超額扣抵測試", librarian_account_id=lib.id, now=t0 + timedelta(days=24), session=db.session)
+    # FR-36：現有 2 點時扣 5 點必須直接拒絕並保留原點數與異動筆數
+    with pytest.raises(PenaltyError) as exc_over:
+        adjust_student_points_by_librarian(
+            s1.id, -5, "超額扣抵測試", librarian_account_id=lib.id, now=t0 + timedelta(days=24), session=db.session
+        )
+    db.session.rollback()
+    assert exc_over.value.status_code == 400
+    assert exc_over.value.code == "EXCEEDS_CURRENT_POINTS"
+    assert db.session.query(PointAdjustmentLog).count() == 3
+    assert db.session.query(PenaltyPointItem).filter_by(student_id=s1.id, is_offset=False).count() == 2
+
+    # 合法減 2 點歸零後，再減 1 點回 400
+    adjust_student_points_by_librarian(
+        s1.id, -2, "合法歸零", librarian_account_id=lib.id, now=t0 + timedelta(days=24), session=db.session
+    )
     db.session.commit()
     assert check_student_booking_eligibility(s1.id, now=t0 + timedelta(days=24), session=db.session).current_points == 0
-    with pytest.raises(PenaltyError) as exc:
-        adjust_student_points_by_librarian(s1.id, -1, "歸零再扣", librarian_account_id=lib.id, now=t0 + timedelta(days=24), session=db.session)
-    assert exc.value.status_code == 400
+    with pytest.raises(PenaltyError) as exc_zero:
+        adjust_student_points_by_librarian(
+            s1.id, -1, "歸零再扣", librarian_account_id=lib.id, now=t0 + timedelta(days=24), session=db.session
+        )
+    db.session.rollback()
+    assert exc_zero.value.status_code == 400
+    assert exc_zero.value.code == "POINTS_ALREADY_ZERO"
+
+
+def test_list_all_students_overviews_is_read_only(app_ctx) -> None:
+    s1, _, _ = app_ctx
+    s2 = Student(
+        student_id="B11300002",
+        email="b2@example.edu.tw",
+        name="學生二",
+        password_hash=generate_password_hash("pw"),
+    )
+    db.session.add(s2)
+    db.session.flush()
+
+    t0 = datetime(2026, 12, 1, 2, 0, tzinfo=timezone.utc)
+    p1 = PenaltyPointItem(student_id=s1.id, occurred_at=t0)
+    p2 = PenaltyPointItem(student_id=s2.id, occurred_at=t0)
+    db.session.add_all([p1, p2])
+    db.session.commit()
+
+    # 即使已逾 7 天，清單查詢仍不得觸發全校補算或建立通知
+    overviews = list_all_students_penalty_overviews(now=t0 + timedelta(days=10), session=db.session)
+    assert len(overviews) == 2
+    assert all(ov.current_points == 1 for ov in overviews)
+    assert all(ov.enqueued_notification_ids == [] for ov in overviews)
+    assert db.session.query(PenaltyPointItem).filter_by(is_offset=True).count() == 0
+    assert db.session.query(NotificationRecord).count() == 0
