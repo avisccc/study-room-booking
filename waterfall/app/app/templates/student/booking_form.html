@@ -1,0 +1,55 @@
+{% extends 'student/base.html' %}
+{% from 'student/slot_fields.html' import slot_fields %}
+{% set title = ('取消申請' if original.pending else '取消預約') if cancel else ('修改預約' if original else '建立預約') %}
+{% block title %}{{ title }}{% endblock %}
+{% block content %}
+  {% set back = url_for('student.records') if original else url_for('student.rooms') %}
+  <div class="booking-panel">
+    <a class="back" href="{{ back }}">← 回到{{ '我的紀錄' if original else '查詢討論室' }}</a>
+    <div class="heading">
+      <h1>{{ title }}</h1>
+      <span class="local">{{ icon('clock') }}台北時間 {{ g.local_now.strftime('%m/%d %H:%M') }}</span>
+    </div>
+    {% if original %}
+      {% set action = url_for('student.cancel_booking' if cancel else 'student.booking_form', booking_id=original.id) %}
+    {% else %}
+      {% set action = url_for('student.booking_form', _method='POST') %}
+    {% endif %}
+    <form method="post" action="{{ action }}">
+      {{ csrf_field() }}
+      {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+      {% if original %}
+        <div class="original">
+          <strong>{{ '待確認申請' if original.pending else '原預約' }}　{{ original.room }}</strong>
+          <div>{{ original.start.strftime('%Y/%m/%d %H:%M') }} – {{ original.end.strftime('%Y/%m/%d %H:%M') }}</div>
+        </div>
+      {% endif %}
+      {% if cancel %}
+        <p>確定要取消整筆{{ '待確認申請' if original.pending else '預約' }}嗎？取消後無法復原。</p>
+        <p class="hint">{{ '未回覆的邀請將一併結束。' if original.pending else '距開始至少 3 小時才能取消。取消後將檢查同房候補。' }}</p>
+      {% else %}
+        <div class="fields">
+          <label>討論室
+            <select name="room_id" required>
+              <option value="">請選擇討論室</option>
+              {% for room in options %}
+                <option value="{{ room.id }}" {% if values.room_id == room.id %}selected{% endif %}>{{ room.name }}（{{ room.capacity }} 人）</option>
+              {% endfor %}
+            </select>
+          </label>
+          {{ slot_fields(values) }}
+        </div>
+        <p class="hint">每次 1 至 4 小時，跨日請選擇「隔日」結束時間。</p>
+        {% if original %}
+          <p class="hint">原開始與新開始時間都須距現在至少 3 小時。修改時會保留參與名單。</p>
+        {% else %}
+          <p class="hint">本次為單人預約。送出後會重新確認空房與個人預約資格。</p>
+        {% endif %}
+      {% endif %}
+      <div class="form-actions">
+        <a href="{{ back }}">{{ '保留原單' if original else '返回查詢' }}</a>
+        <button type="submit" {% if cancel %}class="danger"{% endif %}>{{ '確認取消' if cancel else ('儲存修改' if original else '確認預約') }}</button>
+      </div>
+    </form>
+  </div>
+{% endblock %}

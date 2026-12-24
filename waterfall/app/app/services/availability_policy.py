@@ -73,9 +73,11 @@ def _room_violations(
     else:
         if party_size > room.capacity:
             issues.add(Violation.OVER_CAPACITY)
-        covered, _ = room_service.is_within_room_open_schedule(
+        schedule = room_service.is_within_room_open_schedule(
             room_id, slot.start, slot.end, session=session
         )
+        # main 骨架回傳 (bool, reason)，C 的房間服務直接回傳 bool。
+        covered = schedule[0] if isinstance(schedule, tuple) else schedule
         if not covered:
             issues.add(Violation.OUTSIDE_SCHEDULE)
 

@@ -32,17 +32,22 @@
     </a>
     {% if g.student %}
       <nav aria-label="學生功能">
-        <a href="{{ url_for('student.rooms') }}" aria-current="page">查詢討論室</a>
+        <a href="{{ url_for('student.rooms') }}" {% if request.endpoint == 'student.rooms' %}aria-current="page"{% endif %}>查詢討論室</a>
+        <a href="{{ url_for('student.records') }}" {% if request.endpoint == 'student.records' %}aria-current="page"{% endif %}>我的紀錄</a>
       </nav>
       <div class="student">{{ icon('person') }}{{ g.student.student_name or g.student.student_id or '學生' }}</div>
     {% endif %}
   </div>
 </header>
 <main class="wrap">
+  {% for message in get_flashed_messages(category_filter=['success']) %}
+    <p class="success" role="status">{{ message }}</p>
+  {% endfor %}
   {% block content %}
     <h1>學生入口</h1>
     <p class="error" role="alert">{{ error }}</p>
     {% if login_url %}<a href="{{ login_url }}">前往登入</a>{% endif %}
+    {% if g.student %}<p><a href="{{ url_for('student.records') }}">回到我的紀錄</a></p>{% endif %}
   {% endblock %}
 </main>
 </body>

@@ -1,16 +1,19 @@
-"""A02 測試共用資料。只有明確要求 booking_dependencies 的測試使用替身。"""
+"""A02 / A05 / A06 測試共用資料。只有明確要求 booking_dependencies 的測試使用替身。"""
 
-from datetime import datetime, timedelta, timezone
+import sys
+from datetime import datetime, time, timedelta, timezone
 from types import SimpleNamespace
-from unittest.mock import create_autospec
+from unittest.mock import Mock, create_autospec
 from zoneinfo import ZoneInfo
 
 import pytest
 from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session
 
+from app import create_app
 from app.extensions import db
-from app.models import NotificationRecord, Student, StudyRoom
+from app.models import NotificationRecord, RoomOpenSchedule, Student, StudyRoom
+from app.services import auth_service, booking_lifecycle_service as lifecycle
 from app.services import notification_service, penalty_service, room_service
 from app.services.time_slot import TimeSlot
 
@@ -97,4 +100,66 @@ def booking_dependencies(monkeypatch):
         schedule=replace(room_service, "is_within_room_open_schedule", return_value=(True, None)),
         eligibility=replace(penalty_service, "check_student_booking_eligibility", side_effect=eligibility),
         enqueue=replace(notification_service, "enqueue_notification", side_effect=enqueue),
+    )
+
+
+class CampusTime:
+    TZ = ZoneInfo("Asia/Taipei")
+
+    @classmethod
+    def to_taipei(cls, value):
+        return value.astimezone(cls.TZ)
+
+    @classmethod
+    def make_taipei_datetime(cls, day, hour):
+        return (datetime.combine(day, time(), cls.TZ) + timedelta(hours=hour)).astimezone(timezone.utc)
+
+
+@pytest.fixture
+def app(now, seed_booking_data):
+    app = create_app({
+        "TESTING": True, "SQLALCHEMY_DATABASE_URI": "sqlite:///:memory:",
+        "AUTH_COOKIE_NAME": "student_test", "CLOCK": Mock(now=Mock(return_value=now)),
+    })
+    with app.app_context():
+        db.create_all()
+        seed_booking_data(db.session)
+        db.session.get(Student, "b").name = "其他預約者"
+        for i, tags in enumerate([["whiteboard", "monitor"], ["projector", "whiteboard"], ["monitor"]], 1):
+            room = db.session.get(StudyRoom, f"r{i}")
+            room.name, room.equipment_tags, room.capacity = f"R10{i}", tags, 2 * i + 2
+            room.open_schedules = [RoomOpenSchedule(day_of_week=3, open_hour=8, close_hour=22)]
+        db.session.add(StudyRoom(name="停用房", capacity=9, is_active=False, equipment_tags=["隱藏標籤"]))
+        db.session.commit()
+    return app
+
+
+@pytest.fixture
+def web(app, monkeypatch, booking_dependencies):
+    monkeypatch.setitem(sys.modules, "app.time_utils", SimpleNamespace(CampusTime=CampusTime, SystemClock=Mock()))
+
+    def require(token, *, session):
+        if token != "valid":
+            raise auth_service.AuthError(401, "INVALID", "登入已失效")
+        return auth_service.SessionIdentity("login", "STUDENT", "a", "no-a", "林同學")
+
+    def list_rooms(filters, *, session):
+        active_only = not filters.include_inactive if hasattr(filters, "include_inactive") else filters.active_only
+        return [r for r in session.scalars(select(StudyRoom))
+                if (not active_only or r.is_active) and r.capacity >= (filters.min_capacity or 1)
+                and set(filters.equipment_tags).issubset(r.equipment_tags)]
+
+    def replace(module, name, **kwargs):
+        mock = create_autospec(getattr(module, name), **kwargs)
+        monkeypatch.setattr(module, name, mock)
+        return mock
+
+    client = app.test_client()
+    client.set_cookie("student_test", "valid")
+    return SimpleNamespace(
+        client=client, clock=app.config["CLOCK"], deps=booking_dependencies,
+        auth=replace(auth_service, "require_student", side_effect=require),
+        rooms=replace(room_service, "list_study_rooms", side_effect=list_rooms),
+        reconcile=replace(lifecycle, "reconcile_bookings_in_scope", return_value=lifecycle.ReconcileResult([], [], [], [])),
+        dispatch=replace(notification_service, "dispatch_notifications", return_value=[]),
     )

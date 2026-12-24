@@ -212,6 +212,9 @@ def modify_booking(
         select(BookingParticipant.student_id).where(BookingParticipant.booking_id == booking_id)
     ).all()
     _check(room, slot, actor_id, members, now, session, exclude_booking_id=booking_id)
+    # 鎖後比對實際內容，避免同一份修改表單重送時又產生一組修改通知。
+    if booking.room_id == room_id and _source_slot(booking, slot.campus_tz, session) == slot:
+        raise BookingError("房間與時段未變更，已保留原預約")
     changed = session.execute(
         update(Booking)
         .where(

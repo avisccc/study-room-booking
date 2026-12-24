@@ -5,13 +5,15 @@ from __future__ import annotations
 from contextlib import contextmanager
 from datetime import date, timedelta
 
-from flask import Blueprint, current_app, g, render_template, request, url_for
+from flask import Blueprint, current_app, flash, g, redirect, render_template, request, url_for
+from flask_wtf.csrf import CSRFError, generate_csrf
 from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.extensions import db
 from app.models import Booking, BookingStatus, StudyRoom, WaitlistEntry, WaitlistStatus
 from app.services import auth_service, booking_lifecycle_service as lifecycle, notification_service, room_service
+from app.services import booking_service, invitation_service, student_records
 from app.services.availability_policy import AvailabilityPolicy, Violation
 from app.services.time_slot import TimeSlot
 
@@ -20,8 +22,8 @@ student = Blueprint("student", __name__, url_prefix="/student")
 
 @student.before_request
 def require_student():
-    # 與 Flask-WTF 使用的 Flask session cookie 分開，名稱待 C 登入路由定案。
-    token = request.cookies.get(current_app.config.get("AUTH_COOKIE_NAME", "session_token"))
+    # 與 Flask-WTF 使用的 Flask session cookie 分開。
+    token = request.cookies.get(current_app.config.get("AUTH_COOKIE_NAME", "waterfall_auth"))
     identity = auth_service.require_student(token, session=db.session())
     if identity.role != "STUDENT" or not identity.student_db_id:
         raise auth_service.AuthError(403, "FORBIDDEN", "需要學生身分")
@@ -46,11 +48,28 @@ def private_response(response):
     return response
 
 
+def _api():
+    return request.endpoint.startswith("student.api_")
+
+
+def _error(message, code):
+    if _api():
+        return {"error": message}, code
+    return render_template("student/base.html", error=message), code
+
+
+@student.errorhandler(CSRFError)
+def invalid_csrf(error):
+    return _error("表單驗證失敗，請重新整理頁面再送出。", 400)
+
+
 @student.errorhandler(auth_service.AuthError)
 def auth_error(error):
     db.session.rollback()
     message = "請先登入學生帳號。" if error.status_code == 401 else "此功能僅供學生使用。"
-    login_url = url_for("auth.login") if "auth.login" in current_app.view_functions else None
+    if _api():
+        return _error(message, error.status_code)
+    login_url = url_for("auth.login_page") if "auth.login_page" in current_app.view_functions else None
     return render_template("student/base.html", error=message, login_url=login_url), error.status_code
 
 
@@ -59,7 +78,7 @@ def auth_error(error):
 def unavailable(error):
     db.session.rollback()
     current_app.logger.error("學生服務暫時無法使用 (%s)", type(error).__name__)
-    return render_template("student/base.html", error="服務暫時無法使用，請稍後再試。"), 503
+    return _error("服務暫時無法使用，請稍後再試。", 503)
 
 
 @contextmanager
@@ -88,7 +107,7 @@ def student_operation(scope):
             current_app.logger.error("通知寄送中斷，保留原通知紀錄 (%s)", type(exc).__name__)
 
 
-def _room_scope(room_ids, slot):
+def _room_scope(room_ids, slot, *, requester_id=None):
     """SRS §5.5 僅選重疊紀錄的 ID，不能用 start_from 排除較早開始的占用。"""
     if not room_ids:
         return None
@@ -102,6 +121,17 @@ def _room_scope(room_ids, slot):
 
     bookings = overlapping(Booking, (BookingStatus.BOOKED, BookingStatus.CHECKED_IN))
     waiting = overlapping(WaitlistEntry, (WaitlistStatus.WAITING,))
+    if requester_id is not None:
+        # 寫入前另補算本人跨房的到期紀錄，與指定房間的重疊紀錄取聯集。
+        own = db.session.scalars(select(Booking.id).where(
+            Booking.requester_id == requester_id, Booking.start_time <= g.now,
+            Booking.status.in_((BookingStatus.BOOKED, BookingStatus.CHECKED_IN)),
+        ))
+        return _exact_scope(tuple(sorted(set(bookings).union(own))), waiting)
+    return _exact_scope(bookings, waiting, room_ids=room_ids)
+
+
+def _exact_scope(bookings, waiting=(), *, room_ids=None):
     if not bookings and not waiting:
         return None
     filters = dict(room_ids=room_ids, booking_ids=bookings)
@@ -124,7 +154,7 @@ def _query_values():
     }
 
 
-def _parse_search(values):
+def _parse_slot(values):
     try:
         day = date.fromisoformat(values["date"])
         if day.isoformat() != values["date"]:
@@ -134,31 +164,41 @@ def _parse_search(values):
     if values["start"] not in map(str, range(24)) or values["end"] not in map(str, range(1, 28)):
         raise ValueError("請選擇整點的開始及結束時間。")
     start, end = int(values["start"]), int(values["end"])
-    raw = values["min_capacity"]
-    if raw and (not raw.isascii() or not raw.isdecimal() or len(raw) > 10 or not 1 <= int(raw) <= 2147483647):
-        raise ValueError("最低容量須為正整數。")
     try:
         finish = day + timedelta(days=end > 24)
-        slot = TimeSlot.create(
+        return TimeSlot.create(
             g.campus.make_taipei_datetime(day, start),
             g.campus.make_taipei_datetime(finish, end - 24 if end > 24 else end),
             campus_tz=g.campus.TZ,
         )
     except OverflowError:
         raise ValueError("查詢日期超出支援範圍。") from None
-    filters = room_service.RoomSearchFilter(
-        active_only=True, min_capacity=int(raw) if raw else None, equipment_tags=values["equipment"]
-    )
+
+
+def _room_filter(min_capacity=None, equipment_tags=()):
+    # main 骨架與 C 的房間服務均預設只列啟用房間。
+    if hasattr(room_service, "RoomFilter"):
+        return room_service.RoomFilter(min_capacity=min_capacity, equipment_tags=equipment_tags)
+    return room_service.RoomSearchFilter(min_capacity=min_capacity, equipment_tags=equipment_tags)
+
+
+def _parse_search(values):
+    slot = _parse_slot(values)
+    raw = values["min_capacity"]
+    if raw and (not raw.isascii() or not raw.isdecimal() or len(raw) > 10 or not 1 <= int(raw) <= 2147483647):
+        raise ValueError("最低容量須為正整數。")
+    filters = _room_filter(int(raw) if raw else None, values["equipment"])
     return slot, filters
 
 
 def _hours(room, slot):
     """依日期顯示特定日覆寫或每週時段。可否預約一律由 A01 與房間服務判斷。"""
     lines = []
+    rules = room.schedules if hasattr(room, "schedules") else room.open_schedules
     for day in slot.hours_by_date():
-        special = [s for s in room.open_schedules if s.specific_date == day]
+        special = [s for s in rules if s.specific_date == day]
         schedules = special or [
-            s for s in room.open_schedules if s.specific_date is None and s.day_of_week == day.weekday()
+            s for s in rules if s.specific_date is None and s.day_of_week == day.weekday()
         ]
         times = sorted(f"{s.open_hour:02}:00–{s.close_hour:02}:00" for s in schedules)
         lines.append((day, "、".join(times) or "未開放"))
@@ -189,7 +229,7 @@ def rooms():
         for room in active:
             check = AvailabilityPolicy.check_room(room.id, slot, now=g.now, session=db.session())
             rows.append({
-                "name": room.name, "capacity": room.capacity, "tags": room.equipment_tags,
+                "id": room.id, "name": room.name, "capacity": room.capacity, "tags": room.equipment_tags,
                 "hours": _hours(room, slot), "available": check.available,
                 "occupied": Violation.ROOM_CONFLICT in check.violations,
                 "reasons": sorted(v.value for v in check.violations if v != Violation.ROOM_CONFLICT),
@@ -198,3 +238,168 @@ def rooms():
         "student/rooms.html", values=values, tags=tags, rows=rows,
         start=g.campus.to_taipei(slot.start), end=g.campus.to_taipei(slot.end),
     )
+
+
+@student.get("/records")
+@student.get("/api/records", endpoint="api_records")
+def records():
+    actor = g.student.student_db_id
+    page = request.args.get("page", "1")
+    if not page.isascii() or not page.isdecimal() or len(page) > 9 or int(page) < 1:
+        return _error("頁碼須為正整數。", 400)
+    page = int(page)
+    keys, more = student_records.page_keys(actor, page, now=g.now, session=db.session())
+    scope = _exact_scope(
+        tuple(key.id for key in keys if key.due and key.kind == "booking"),
+        tuple(key.id for key in keys if key.due and key.kind == "waitlist"),
+    )
+    with student_operation(scope):
+        rows = student_records.load_page(actor, keys, campus=g.campus, session=db.session())
+    if _api():
+        return {"records": rows, "page": page, "has_next": more, "csrf_token": generate_csrf()}
+    return render_template("student/records.html", rows=rows, page=page, more=more)
+
+
+def _owned(booking_id):
+    return db.session.scalar(select(Booking).where(
+        Booking.id == booking_id, Booking.requester_id == g.student.student_db_id,
+    ))
+
+
+def _input():
+    if request.is_json:
+        data = request.get_json(silent=True)
+        if not isinstance(data, dict):
+            raise ValueError("請提供有效的 JSON 物件。")
+        return data
+    if any(len(values) != 1 for _, values in request.form.lists()):
+        raise ValueError("請勿重複送出同一欄位。")
+    return request.form.to_dict()
+
+
+def _booking_page(values, booking=None, *, cancel=False, error=None, code=200):
+    if _api():
+        return _error(error, code)
+    options = [] if cancel else room_service.list_study_rooms(_room_filter(), session=db.session())
+    original = None
+    if booking is not None:
+        slot = booking_service._source_slot(booking, g.campus.TZ, db.session())
+        original = {
+            "id": booking.id, "room": booking.room.name,
+            "start": g.campus.to_taipei(slot.start), "end": g.campus.to_taipei(slot.end),
+            "pending": booking.status == BookingStatus.PENDING_CONFIRMATION,
+        }
+    return render_template(
+        "student/booking_form.html", original=original, cancel=cancel, values=values,
+        options=sorted((r for r in options if r.is_active), key=lambda r: r.name), error=error,
+    ), code
+
+
+def _success(booking_id, status, message, code=200):
+    if _api():
+        return {"id": booking_id, "status": status.value, "message": message}, code
+    flash(message, "success")
+    return redirect(url_for("student.records"), code=303)
+
+
+@student.get("/bookings/new")
+@student.post("/bookings")
+@student.post("/api/bookings", endpoint="api_create")
+@student.route("/bookings/<booking_id>/edit", methods=["GET", "POST"])
+@student.post("/api/bookings/<booking_id>/edit", endpoint="api_edit")
+def booking_form(booking_id=None):
+    actor = g.student.student_db_id
+    booking = _owned(booking_id) if booking_id else None
+    if booking_id and booking is None:
+        return _error("找不到可操作的預約。", 404)
+    if booking and booking.status != BookingStatus.BOOKED:
+        return _error("僅可修改已預約的紀錄。待確認申請請先取消再重建。", 409)
+
+    if request.method == "GET":
+        if booking:
+            slot = booking_service._source_slot(booking, g.campus.TZ, db.session())
+            start, end = g.campus.to_taipei(slot.start), g.campus.to_taipei(slot.end)
+            values = {
+                "room_id": booking.room_id, "date": start.date().isoformat(),
+                "start": str(start.hour), "end": str(end.hour + 24 * (end.date() - start.date()).days),
+            }
+        else:
+            values = dict(_query_values(), room_id=request.args.get("room_id", ""))
+        return _booking_page(values, booking)
+
+    values = {}
+    try:
+        data = _input()
+        fields = {"date", "start", "end", "room_id"}
+        if set(data) - {"csrf_token"} != fields:
+            raise ValueError("請只填寫討論室、日期和起訖時間。")
+        if not isinstance(data["room_id"], str) or not data["room_id"].strip():
+            raise ValueError("請選擇討論室。")
+        values = {key: str(data[key]) for key in fields}
+        slot = _parse_slot(values)
+    except ValueError as exc:
+        return _booking_page(values, booking, error=str(exc), code=400)
+
+    room_id = values["room_id"]
+    scope = _room_scope((room_id,), slot, requester_id=actor)
+    error = None
+    with student_operation(scope) as ids:
+        try:
+            if booking:
+                result = booking_service.modify_booking(
+                    booking_id, actor, room_id, slot, now=g.now, session=db.session()
+                )
+            else:
+                result = booking_service.create_booking(room_id, slot, actor, now=g.now, session=db.session())
+        except booking_service.BookingError as exc:
+            # 業務拒絕發生於命令寫入前，仍須提交相關補算及通知。
+            error = str(exc)
+        else:
+            ids.extend(result.enqueued_notification_ids)
+            key, status = result.booking.id, result.booking.status
+    if error:
+        return _booking_page(values, booking, error=error, code=409)
+    if booking:
+        return _success(key, status, "預約已修改，參與名單不變。")
+    return _success(key, status, "預約已成立。", 201)
+
+
+@student.route("/bookings/<booking_id>/cancel", methods=["GET", "POST"])
+@student.post("/api/bookings/<booking_id>/cancel", endpoint="api_cancel")
+def cancel_booking(booking_id):
+    booking = _owned(booking_id)
+    if booking is None:
+        return _error("找不到可操作的預約。", 404)
+    pending = booking.status == BookingStatus.PENDING_CONFIRMATION
+    if not pending and booking.status != BookingStatus.BOOKED:
+        return _error("這筆預約已無法取消。", 409)
+    if request.method == "GET":
+        return _booking_page({}, booking, cancel=True)
+    try:
+        if set(_input()) - {"csrf_token"}:
+            raise ValueError("取消預約無須提供其他欄位。")
+    except ValueError as exc:
+        return _error(str(exc), 400)
+
+    actor = g.student.student_db_id
+    slot = booking_service._source_slot(booking, g.campus.TZ, db.session())
+    scope = _exact_scope((booking_id,)) if slot.start <= g.now else None
+    error = None
+    with student_operation(scope) as ids:
+        try:
+            if pending:
+                result = invitation_service.cancel_pending_booking(
+                    booking_id, actor, now=g.now, session=db.session()
+                )
+                if result.expired:
+                    error = "申請已逾期，無法主動取消。"
+            else:
+                result = booking_service.cancel_booking(
+                    booking_id, actor, campus_tz=g.campus.TZ, now=g.now, session=db.session()
+                )
+            ids.extend(result.enqueued_notification_ids)
+        except booking_service.BookingError as exc:
+            error = "申請已逾期，無法主動取消。" if pending and scope else str(exc)
+    if error:
+        return _error(error, 409)
+    return _success(booking_id, BookingStatus.CANCELLED, "待確認申請已取消。" if pending else "預約已取消。")

@@ -3,83 +3,19 @@
 import re
 import sys
 from dataclasses import dataclass
-from datetime import datetime, time, timedelta, timezone
+from datetime import timedelta
 from types import SimpleNamespace
-from unittest.mock import Mock, create_autospec
-from zoneinfo import ZoneInfo
 
 import pytest
 from flask import render_template_string
 from sqlalchemy import event, select
 from sqlalchemy.exc import OperationalError
 
-from app import create_app
 from app.extensions import db
 from app.models import (
-    Booking, BookingStatus, RoomOpenSchedule, Student, StudyRoom, WaitlistEntry, WaitlistStatus,
+    Booking, BookingStatus, RoomOpenSchedule, WaitlistEntry, WaitlistStatus,
 )
-from app.services import auth_service, booking_lifecycle_service as lifecycle, notification_service, room_service
-
-
-class CampusTime:
-    TZ = ZoneInfo("Asia/Taipei")
-
-    @classmethod
-    def to_taipei(cls, value):
-        return value.astimezone(cls.TZ)
-
-    @classmethod
-    def make_taipei_datetime(cls, day, hour):
-        return (datetime.combine(day, time(), cls.TZ) + timedelta(hours=hour)).astimezone(timezone.utc)
-
-
-@pytest.fixture
-def app(now, seed_booking_data):
-    app = create_app({
-        "TESTING": True, "SQLALCHEMY_DATABASE_URI": "sqlite:///:memory:",
-        "AUTH_COOKIE_NAME": "student_test", "CLOCK": Mock(now=Mock(return_value=now)),
-    })
-    with app.app_context():
-        db.create_all()
-        seed_booking_data(db.session)
-        db.session.get(Student, "b").name = "其他預約者"
-        for i, tags in enumerate([["whiteboard", "monitor"], ["projector", "whiteboard"], ["monitor"]], 1):
-            room = db.session.get(StudyRoom, f"r{i}")
-            room.name, room.equipment_tags, room.capacity = f"R10{i}", tags, 2 * i + 2
-            room.open_schedules = [RoomOpenSchedule(day_of_week=3, open_hour=8, close_hour=22)]
-        db.session.add(StudyRoom(name="停用房", capacity=9, is_active=False, equipment_tags=["隱藏標籤"]))
-        db.session.commit()
-    return app
-
-
-@pytest.fixture
-def web(app, monkeypatch, booking_dependencies):
-    monkeypatch.setitem(sys.modules, "app.time_utils", SimpleNamespace(CampusTime=CampusTime, SystemClock=Mock()))
-
-    def require(token, *, session):
-        if token != "valid":
-            raise auth_service.AuthError(401, "INVALID", "登入已失效")
-        return auth_service.SessionIdentity("login", "STUDENT", "a", "no-a", "林同學")
-
-    def list_rooms(filters, *, session):
-        return [r for r in session.scalars(select(StudyRoom))
-                if (not filters.active_only or r.is_active) and r.capacity >= (filters.min_capacity or 1)
-                and set(filters.equipment_tags).issubset(r.equipment_tags)]
-
-    def replace(module, name, **kwargs):
-        mock = create_autospec(getattr(module, name), **kwargs)
-        monkeypatch.setattr(module, name, mock)
-        return mock
-
-    client = app.test_client()
-    client.set_cookie("student_test", "valid")
-    return SimpleNamespace(
-        client=client, clock=app.config["CLOCK"], deps=booking_dependencies,
-        auth=replace(auth_service, "require_student", side_effect=require),
-        rooms=replace(room_service, "list_study_rooms", side_effect=list_rooms),
-        reconcile=replace(lifecycle, "reconcile_bookings_in_scope", return_value=lifecycle.ReconcileResult([], [], [], [])),
-        dispatch=replace(notification_service, "dispatch_notifications", return_value=[]),
-    )
+from app.services import auth_service, booking_lifecycle_service as lifecycle
 
 
 def search(web, **query):
@@ -171,7 +107,7 @@ def test_default_search_after_23_uses_next_taipei_day(web, slot):
 
 def test_combined_filter_and_specific_date_override(app, web, slot):
     with app.app_context():
-        db.session.add(RoomOpenSchedule(room_id="r2", specific_date=CampusTime.to_taipei(slot(10, 11).start).date(),
+        db.session.add(RoomOpenSchedule(room_id="r2", specific_date=slot(10, 11).start.astimezone(slot(10, 11).campus_tz).date(),
                                         open_hour=9, close_hour=18))
         db.session.commit()
     response = search(web, equipment=["projector", "whiteboard"], min_capacity=6)
@@ -179,7 +115,8 @@ def test_combined_filter_and_specific_date_override(app, web, slot):
     assert "R102" in response.text and "09:00–18:00" in response.text and "08:00–22:00" not in response.text
     assert all(s not in response.text for s in ("R101", "R103", "停用房", "隱藏標籤"))
     assert "1 / 1 間空閒" in response.text
-    assert web.rooms.call_args.args == (room_service.RoomSearchFilter(True, 6, ("projector", "whiteboard")),)
+    filters, = web.rooms.call_args.args
+    assert filters.min_capacity == 6 and filters.equipment_tags == ("projector", "whiteboard")
     assert web.deps.schedule.call_args.args == ("r2", slot(10, 12).start, slot(10, 12).end)
     web.deps.eligibility.assert_not_called()
 

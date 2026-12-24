@@ -3,9 +3,7 @@
 {% macro tag_label(tag) -%}
   {{ {'whiteboard':'白板', 'monitor':'螢幕', 'power_strip':'延長線', 'projector':'投影機'}.get(tag, tag) }}
 {%- endmacro %}
-{% macro hour(h) -%}
-  {% if h > 24 %}隔日 {% endif %}{{ '%02d:00'|format(h - 24 if h > 24 else h) }}
-{%- endmacro %}
+{% from 'student/slot_fields.html' import slot_fields %}
 {% block content %}
   <div class="heading">
     <h1>查詢討論室</h1>
@@ -13,21 +11,7 @@
   </div>
   <form method="get" action="{{ url_for('student.rooms') }}" aria-label="查詢條件">
     <div class="fields">
-      <label>日期<input name="date" type="date" value="{{ values.date }}" required></label>
-      <label>開始時間
-        <select name="start">
-          {% for h in range(24) %}
-          <option value="{{ h }}" {% if values.start == h|string %}selected{% endif %}>{{ hour(h) }}</option>
-          {% endfor %}
-        </select>
-      </label>
-      <label>結束時間
-        <select name="end">
-          {% for h in range(1, 28) %}
-          <option value="{{ h }}" {% if values.end == h|string %}selected{% endif %}>{{ hour(h) }}</option>
-          {% endfor %}
-        </select>
-      </label>
+      {{ slot_fields(values) }}
       <label>最低容量（人）
         <input name="min_capacity" type="number" min="1" step="1" value="{{ values.min_capacity }}" placeholder="不限">
       </label>
@@ -85,6 +69,9 @@
             {% elif row.occupied %}<span class="busy">已占用</span>
             {% else %}<span>不可預約</span>{% endif %}
             {% for reason in row.reasons %}<small>{{ reason }}</small>{% endfor %}
+            {% if row.available %}
+              <a class="reserve" href="{{ url_for('student.booking_form', _method='GET', room_id=row.id, date=values.date, start=values.start, end=values.end) }}" aria-label="預約 {{ row.name }}">預約</a>
+            {% endif %}
           </div>
         </article>
         {% endfor %}

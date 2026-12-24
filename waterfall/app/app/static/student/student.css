@@ -20,8 +20,9 @@ header { background: white; border-bottom: 1px solid var(--border) }
 .bar a { text-decoration: none; font-weight: 700 }
 .brand { color: #18354b; font-size: 19px; letter-spacing: .04em; flex: none }
 .mark { width: 36px; height: 36px; border-radius: 10px; justify-content: center; background: var(--accent); color: white }
-nav { align-self: stretch; display: flex }
-nav a { display: grid; align-items: center; border-bottom: 3px solid var(--accent); padding: 3px 6px 0 }
+nav { align-self: stretch; display: flex; gap: 20px; flex: none }
+nav a { display: grid; align-items: center; border-bottom: 3px solid transparent; padding: 3px 6px 0; color: var(--muted) }
+nav a[aria-current], nav a:hover { color: var(--accent); border-color: var(--accent) }
 .student { margin-left: auto; font-size: 15px; overflow-wrap: anywhere }
 .student .icon { color: var(--accent) }
 main { padding: 36px 0 60px }
@@ -67,21 +68,43 @@ h3 { font-size: 20px }
 .status .free { color: #08744d; background: #e1f7eb }
 .status .busy { color: #95420e; background: #fff0df }
 small { display: block; margin-top: 5px }
-.error { margin-top: 20px; border-left: 4px solid #ba493c; background: #ffefee; color: #8f251e; padding: 16px }
+.error, .success { margin: 16px 0; border-left: 4px solid #ba493c; background: #ffefee; color: #8f251e; padding: 16px }
+.success { color: #07563a; background: #e1f7eb; border-color: var(--accent) }
+.reserve { display: inline-block; margin: 5px 0 5px 8px; padding: 6px 14px; background: var(--accent); color: white; border-radius: 8px; text-decoration: none }
+.booking-panel { max-width: 810px; margin: auto }
+.back { display: inline-block; margin-bottom: 16px }
+.booking-panel .fields { grid-template-columns: 1.5fr 1.35fr 1fr 1fr; gap: 12px }
+.original { border-radius: 8px; padding: 16px; background: #eff5f9; margin-bottom: 20px }
+.original div { margin-top: 4px; color: var(--muted) }
+.form-actions, .actions, .pagination { display: flex; align-items: center; justify-content: flex-end; gap: 18px; flex-wrap: wrap }
+.form-actions { margin-top: 24px; padding-top: 20px; border-top: 1px solid var(--border) }
+.form-actions button { padding: 0 24px }
+.danger { background: #a2352b }
+.danger:hover { background: #84261e }
+.record { grid-template-columns: 1.4fr 2fr auto minmax(135px, auto); font-size: 15px }
+.record strong { display: inline-block; margin-top: 6px; font-size: 14px; color: var(--accent) }
+.roster small { margin-top: 4px }
+.actions a { font-weight: 600; padding: 8px 0 }
+.actions a:last-child { color: #a2352b }
+.pagination { margin: 22px 0; justify-content: center }
 .empty { text-align: center; padding: 42px 16px }
 .empty .icon { font-size: 28px; color: var(--muted); margin-bottom: 10px }
 .empty p { margin-top: 6px }
 @media (max-width: 930px) {
-  .fields { grid-template-columns: repeat(2, minmax(0, 1fr)) }
+  .fields, .booking-panel .fields { grid-template-columns: repeat(2, minmax(0, 1fr)) }
+  .record { grid-template-columns: minmax(0, 1fr) auto; gap: 10px }
+  .record .status { grid-area: 1 / 2 }
+  .record .roster { grid-column: 1 / -1 }
+  .actions { grid-column: 1 / -1; border-top: 1px dashed var(--border); padding-top: 6px }
   button { grid-column: 1 / -1 }
   article { grid-template-columns: 1.3fr 1fr 1fr }
   .equipment { grid-row: 2; grid-column: 1 / -1 }
 }
 @media (max-width: 620px) {
-  .bar { min-height: 62px; gap: 12px }
+  .bar { min-height: 62px; gap: 10px; padding-top: 14px; flex-wrap: wrap }
   .brand { font-size: 16px }
   .mark { width: 32px; height: 32px }
-  nav { display: none }
+  nav { width: 100%; order: 3; min-height: 42px }
   main { padding-top: 22px }
   h1 { font-size: 23px }
   .local { font-size: 13px; gap: 4px }
@@ -89,6 +112,8 @@ small { display: block; margin-top: 5px }
   .fields { gap: 12px }
   .fields label:first-child { grid-column: 1 / -1 }
   .fields label:nth-child(4) { grid-column: 1 / -1 }
+  .booking-panel .fields label:nth-child(2) { grid-column: 1 / -1 }
+  .booking-panel .fields label:nth-child(4) { grid-column: auto }
   .tags > span { width: 100% }
   .chip span { padding: 6px 12px }
   .filters { margin-top: 16px }
