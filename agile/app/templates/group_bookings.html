@@ -1,0 +1,282 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport"
+          content="width=device-width, initial-scale=1.0">
+    <title>多人預約與候補</title>
+
+    {% include "_student_style.html" %}
+
+    <style>
+        h2 { margin-top: 0; }
+
+        .fields {
+            display: grid;
+            grid-template-columns: repeat(2, 1fr);
+            gap: 16px;
+        }
+
+        .wide { grid-column: 1 / -1; }
+
+        label { display: block; }
+
+        input:not([type="checkbox"]),
+        select, textarea {
+            width: 100%;
+            padding: 10px;
+            margin-top: 6px;
+            border: 1px solid #b9ccc2;
+            border-radius: 8px;
+            font: inherit;
+        }
+
+        main button {
+            padding: 9px 16px;
+            border: none;
+            border-radius: 8px;
+            background: #17634e;
+            color: white;
+            font: inherit;
+            cursor: pointer;
+        }
+
+        main button.secondary {
+            background: #edf5f1;
+            color: #17634e;
+        }
+
+        .actions {
+            display: flex;
+            gap: 9px;
+            flex-wrap: wrap;
+            margin-top: 14px;
+        }
+
+        .message {
+            padding: 12px;
+            border-radius: 8px;
+            margin-bottom: 15px;
+            background: #e1f3e9;
+        }
+
+        .message.error {
+            background: #fcebe4;
+            color: #963b29;
+        }
+
+        @media(max-width: 600px) {
+            .fields {
+                grid-template-columns: 1fr;
+            }
+        }
+    </style>
+</head>
+
+<body>
+
+{% include "_student_header.html" %}
+
+<main>
+
+    {% for category, message
+       in get_flashed_messages(with_categories=true) %}
+    <div class="message {{ category }}">
+        {{ message }}
+    </div>
+    {% endfor %}
+
+    <section class="panel">
+        <h2>多人預約與候補</h2>
+
+        <form method="post">
+            <input type="hidden" name="csrf_token"
+                   value="{{ csrf_token() }}">
+
+            <div class="fields">
+
+                <label class="wide">
+                    討論室
+                    <select name="room" required>
+                        {% for room in rooms %}
+                        <option value="{{ room.room }}">
+                            {{ room.room }}
+                            （{{ room.capacity or '未設定' }} 人）
+                        </option>
+                        {% endfor %}
+                    </select>
+                </label>
+
+                <label class="wide">
+                    日期
+                    <input type="date" name="date"
+                           min="{{ today }}"
+                           value="{{ tomorrow }}" required>
+                </label>
+
+                <label>
+                    開始時間
+                    <input type="time" name="start_time"
+                           value="10:00" step="3600" required>
+                </label>
+
+                <label>
+                    結束時間
+                    <input type="time" name="end_time"
+                           value="11:00" step="3600" required>
+                </label>
+
+                <label class="wide">
+                    邀請對象
+                    <textarea name="members" rows="3"
+                        placeholder="輸入學號或 Email，以逗號分隔"></textarea>
+                </label>
+
+                <label class="wide">
+                    <input type="checkbox"
+                           name="allow_waitlist" value="1">
+                    全員接受後若時段衝突，願意轉為候補
+                </label>
+
+            </div>
+
+            <div class="actions">
+                <button name="action" value="invite">
+                    發送多人邀請
+                </button>
+
+                <button class="secondary"
+                        name="action" value="join">
+                    加入單人候補
+                </button>
+            </div>
+        </form>
+    </section>
+
+    <section class="panel records">
+        <h2>我的邀請</h2>
+
+        {% for item in invitations %}
+        <article>
+            <strong>{{ item.room }}</strong>
+
+            <p>{{ item.date }} {{ item.start }}–{{ item.end }}</p>
+            <p>預約者：{{ item.owner }}</p>
+
+            <p>
+                狀態：
+                <span class="status">
+                    {{ {
+                        'pending': '待確認',
+                        'confirmed': '已成立',
+                        'cancelled': '已取消'
+                    }.get(item.status, item.status) }}
+                </span>
+            </p>
+
+            {% for member, status in item.members %}
+            <p class="muted">
+                {{ member }}：
+                {{ {
+                    'pending': '待回覆',
+                    'accepted': '已接受',
+                    'rejected': '已拒絕',
+                    'closed': '已結束'
+                }.get(status, status) }}
+            </p>
+            {% endfor %}
+
+            {% if item.status == 'pending' %}
+            <form method="post" class="actions">
+                <input type="hidden" name="csrf_token"
+                       value="{{ csrf_token() }}">
+                <input type="hidden" name="id"
+                       value="{{ item.id }}">
+
+                {% if item.my_status == 'pending' %}
+                <button name="action" value="accept">
+                    接受邀請
+                </button>
+                <button class="secondary"
+                        name="action" value="reject">
+                    拒絕邀請
+                </button>
+                {% elif item.owner == username %}
+                <button class="secondary"
+                        name="action" value="cancel">
+                    取消邀請
+                </button>
+                {% endif %}
+            </form>
+            {% endif %}
+        </article>
+
+        {% else %}
+        <p class="muted">目前沒有邀請紀錄。</p>
+        {% endfor %}
+    </section>
+
+    <section class="panel records">
+        <h2>我的候補</h2>
+
+        {% for item in waitlists %}
+        <article>
+            <strong>{{ item[2] }}</strong>
+            <p>{{ item[3] }} {{ item[4] }}–{{ item[5] }}</p>
+
+            <span class="status">
+                {{ {
+                    'waiting': '候補中',
+                    'promoted': '已遞補',
+                    'withdrawn': '已退出',
+                    'expired': '已失效'
+                }.get(item[6], item[6]) }}
+            </span>
+
+            {% if item[7] %}
+            <p class="muted">{{ item[7] }}</p>
+            {% endif %}
+
+            {% if item[6] == 'waiting'
+                   and item[1] == username %}
+            <form method="post" class="actions">
+                <input type="hidden" name="csrf_token"
+                       value="{{ csrf_token() }}">
+                <input type="hidden" name="id"
+                       value="{{ item[0] }}">
+                <button class="secondary"
+                        name="action" value="withdraw">
+                    退出候補
+                </button>
+            </form>
+            {% endif %}
+        </article>
+
+        {% else %}
+        <p class="muted">目前沒有候補紀錄。</p>
+        {% endfor %}
+    </section>
+
+    <section class="panel records">
+        <h2>我參與的預約</h2>
+
+        {% for item in participations %}
+        <article>
+            <strong>{{ item[0] }}</strong>
+            <p>{{ item[1] }} {{ item[2] }}–{{ item[3] }}</p>
+            <p>預約者：{{ item[4] }}</p>
+            <span class="status">
+                {{ '已取消' if item[5]
+                   else (item[6] or '已預約') }}
+            </span>
+        </article>
+
+        {% else %}
+        <p class="muted">目前沒有參與的預約。</p>
+        {% endfor %}
+    </section>
+
+</main>
+
+</body>
+</html>

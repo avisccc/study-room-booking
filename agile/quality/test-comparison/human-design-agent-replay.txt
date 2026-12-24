@@ -1,0 +1,10 @@
+test_checkin_1001 (test_human_checkin.HumanCheckInTest.test_checkin_1001) ... ok
+test_checkin_1005 (test_human_checkin.HumanCheckInTest.test_checkin_1005) ... ok
+test_checkin_1009 (test_human_checkin.HumanCheckInTest.test_checkin_1009) ... ok
+test_early_checkin (test_human_checkin.HumanCheckInTest.test_early_checkin) ... ok
+test_late_checkin (test_human_checkin.HumanCheckInTest.test_late_checkin) ... ok
+
+----------------------------------------------------------------------
+Ran 5 tests in 0.000s
+
+OK

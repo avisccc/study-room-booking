@@ -1,0 +1,16 @@
+    <header class="page-header">
+        <div class="top">
+            {% include "_brand.html" %}
+            <nav aria-label="學生選單">
+                <a href="{{ url_for('dashboard') }}"{% if request.endpoint == 'dashboard' %} aria-current="page"{% endif %}>學生首頁</a>
+                <a href="{{ url_for('my_reservations') }}"{% if request.endpoint == 'my_reservations' %} aria-current="page"{% endif %}>我的預約</a>
+                <a href="{{ url_for('group.index') }}"{% if request.endpoint == 'group.index' %} aria-current="page"{% endif %}>多人預約與候補</a>
+                <a href="{{ url_for('my_points') }}"{% if request.endpoint == 'my_points' %} aria-current="page"{% endif %}>我的點數</a>
+                {% include "_mail_bell.html" %}
+            </nav>
+            <form action="/logout" method="POST">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <button type="submit">登出</button>
+        </form>
+        </div>
+    </header>

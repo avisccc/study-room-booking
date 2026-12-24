@@ -4,8 +4,9 @@
     pip install -r agile/app/requirements.txt pytest
     pytest agile/app/tests -v
 """
-import importlib
-
+import importlib.util
+import sys
+from pathlib import Path
 import pytest
 
 # 測試用的假值，不是真的密碼
@@ -19,6 +20,8 @@ def env(tmp_path, monkeypatch):
     db_file = tmp_path / "t.db"
     other_dir = tmp_path / "other"
     other_dir.mkdir()
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    monkeypatch.delenv("VERCEL", raising=False)
     monkeypatch.setenv("DB_PATH", str(db_file))
     monkeypatch.setenv("SECRET_KEY", "test-secret")
     monkeypatch.setenv("STUDENT_PASSWORD", TEST_STUDENT_PASSWORD)
@@ -28,12 +31,30 @@ def env(tmp_path, monkeypatch):
 
 
 @pytest.fixture
-def client(env):
+def client(env, monkeypatch):
     import database
-    import app as app_module
-    importlib.reload(app_module)  # 讓 app 讀到這個測試設定的 SECRET_KEY
+
+    app_path = Path(__file__).resolve().parents[1] / "app.py"
+
+    spec = importlib.util.spec_from_file_location(
+        "_hw5_isolated_app", app_path
+    )
+
+    app_module = importlib.util.module_from_spec(spec)
+
+    monkeypatch.setitem(
+        sys.modules, "_hw5_isolated_app", app_module
+    )
+
+    spec.loader.exec_module(app_module)
+
     database.init_db()
-    app_module.app.config.update(TESTING=True, WTF_CSRF_ENABLED=False)
+
+    app_module.app.config.update(
+        TESTING=True,
+        WTF_CSRF_ENABLED=False
+    )
+
     return app_module.app.test_client()
 
 
@@ -68,3 +89,23 @@ def test_dashboard_redirects_when_not_logged_in(client):
     resp = client.get("/dashboard")
     assert resp.status_code == 302
     assert resp.headers["Location"].endswith("/")
+
+def test_fixture_isolates_production_database(monkeypatch, request):
+    import os
+
+    monkeypatch.setenv(
+        "DATABASE_URL",
+        "postgresql://invalid.invalid/fake"
+    )
+    monkeypatch.setenv("VERCEL", "1")
+
+    client = request.getfixturevalue("client")
+    db_file, _ = request.getfixturevalue("env")
+
+    assert "DATABASE_URL" not in os.environ
+    assert "VERCEL" not in os.environ
+    assert db_file.exists()
+
+    resp = login(client, "student01", TEST_STUDENT_PASSWORD)
+    assert resp.status_code == 302
+    assert resp.headers["Location"].endswith("/dashboard")

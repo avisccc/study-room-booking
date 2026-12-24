@@ -1,27 +1,198 @@
-
 <!DOCTYPE html>
 <html lang="zh-TW">
 <head>
     <meta charset="UTF-8">
-    <title>管理員首頁</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>館員｜討論室預約系統</title>
 </head>
-<body>
-    <h1>討論室預約系統</h1>
-    <h2>管理員首頁</h2>
+{% include "_staff.html" %}
+        {% if bookings is defined %}
+        <section class="panel desk">
+            <h2>查看預約狀況</h2>
+            {% for category, message in get_flashed_messages(with_categories=true) %}
+            <p class="{{ category }}" role="status">{{ message }}</p>
+            {% endfor %}
+            <p>開始至開始後 10 分鐘內，請核對預約者本人身分後辦理報到。</p>
+            <form class="opening-form date-time-grid" action="{{ url_for('admin_reservations') }}" method="get">
+                <label>日期 <input type="date" name="date" value="{{ filters.date }}" required></label>
+                <label>討論室
+                    <select name="room">
+                        <option value="">全部</option>
+                        {% for room in room_choices %}
+                        <option value="{{ room.room }}"{% if room.room == filters.room %} selected{% endif %}>{{ room.room }}</option>
+                        {% endfor %}
+                    </select>
+                </label>
+                <label class="time-field">開始時間 <input type="time" name="start_time" value="{{ filters.start_time }}"></label>
+                <label class="time-field">結束時間 <input type="time" name="end_time" value="{{ filters.end_time }}"></label>
+                <label>查詢範圍
+                    <select name="mode">
+                        <option value="all">全部預約</option>
+                        <option value="start" {% if mode == 'start' %}selected{% endif %}>即將開始</option>
+                        <option value="end" {% if mode == 'end' %}selected{% endif %}>使用中／即將結束</option>
+                    </select>
+                </label>
+                <button type="submit">查詢</button>
+            </form>
+            {% if query_error %}
+            <p class="error" role="alert">{{ query_error }}</p>
+            {% elif bookings %}
+            <div class="table-wrap">
+                <table>
+                    <thead><tr><th scope="col">討論室</th><th scope="col">時段</th><th scope="col">預約者</th><th scope="col">狀態</th></tr></thead>
+                    <tbody>
+                        {% for booking in bookings %}
+                        <tr>
+                            <td>{{ booking.room }}</td>
+                            <td>{{ booking.start_time }}–{{ booking.end_time }}</td>
+                            <td>{{ booking.username }}</td>
+                            <td>
+                            {% if booking.cancelled_at %}<span class="status inactive">已取消</span>
+                            {% elif booking.outcome %}<span class="status {{ 'blocked' if booking.outcome == '未到場' else 'finished' }}">{{ booking.outcome }}</span> · {{ booking.recorded_at[11:19] }}<br><small>{{ booking.reason }}</small>
+                            {% elif booking.checked_at %}<span class="status">已報到</span> · {{ booking.checked_at[11:19] }}
+                            <form method="post" action="{{ url_for('admin_finish', reservation_id=booking.id, **filters) }}"
+                                  onsubmit="return confirm('確認提前結束這筆預約？')">
+                                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                <button type="submit">提前結束</button>
+                            </form>
+                            {% elif booking.in_window %}
+                            <form method="post" action="{{ url_for('admin_check_in', reservation_id=booking.id, **filters) }}">
+                                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                <label><input style="width:auto" type="checkbox" name="owner" value="{{ booking.username }}" required> 本人已到場</label>
+                                <button type="submit">確認報到</button>
+                            </form>
+                            {% else %}<span class="status">已預約</span>{% endif %}
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            {% else %}
+            <p>沒有符合條件的預約。</p>
+            {% endif %}
 
-    <p>歡迎使用管理員系統！</p>
+        </section>
+        {% elif rooms is defined %}
+        <section class="panel desk">
+            <div class="event"><h2>管理討論室</h2>{% if rooms %}<a href="#hours">設定開放時段 ↓</a>{% endif %}</div>
+            {% for category, message in get_flashed_messages(with_categories=true) %}
+            <p class="{{ category }}" role="status">{{ message }}</p>
+            {% endfor %}
+            {% macro profile(r=none) %}
+            <form class="opening-form profile" method="post" action="{{ url_for('update_room_profile') }}">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <input type="hidden" name="original" value="{{ r.room if r else '' }}">
+                <label>討論室名稱<input name="name" required value="{{ r.room if r else '' }}"></label>
+                <label>容納人數<input name="capacity" type="number" min="1" max="2147483647" required value="{{ r.capacity if r and r.capacity else '' }}"></label>
+                <label>設備（逗號分隔）<input name="equipment" placeholder="白板、投影機" value="{{ r.equipment if r and r.equipment else '' }}"></label>
+                <button>{{ '儲存修改' if r else '新增討論室' }}</button>
+            </form>
+            {% endmacro %}
+            {{ profile() }}
+            {% if rooms %}
+            <table class="rooms">
+                <thead><tr><th scope="col">討論室</th><th scope="col">狀態</th><th scope="col">操作</th></tr></thead>
+                <tbody>
+                    {% for room in rooms %}
+                    <tr>
+                        <td><strong>{{ room.room }}</strong><br>
+                            {{ (room.capacity|string ~ ' 人') if room.capacity else '容量未設定' }} · {{ room.equipment or '未列設備' }}
+                            <details><summary>編輯資料</summary>{{ profile(room) }}</details>
+                        </td>
+                        <td><span class="status{% if not room.active %} inactive{% endif %}">{{ '啟用中' if room.active else '已停用' }}</span></td>
+                        <td>
+                            <form method="post" action="{{ url_for('update_room_status') }}">
+                                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                <input type="hidden" name="name" value="{{ room.room }}">
+                                <button name="active" value="{{ '0' if room.active else '1' }}">{{ '停用' if room.active else '啟用' }}</button>
+                            </form>
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </section>
+        <section class="panel desk" id="hours">
+            {% include "_weekly_hours.html" %}
+        </section>
+        <section class="panel desk">
+            <h2>設定單日開放時段</h2>
+            <p>單日設定優先於每週規則，包含先前已排定的日期。其他日期不受影響。</p>
+            <form class="opening-form date-time-grid" method="post" action="{{ url_for('update_room_opening_hours') }}">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <label>討論室
+                    <select name="name" required>
+                        {% for room in rooms %}
+                        <option value="{{ room.room }}">{{ room.room }}</option>
+                        {% endfor %}
+                    </select>
+                </label>
+                <label>日期 <input type="date" name="date" required></label>
+                <label class="time-field">開始時間<select name="start_time" required>
+                    <option value="" selected disabled>請選擇開始時間</option>
+                    {% for hour in range(0, 23) %}
+                    <option value="{{ '%02d:00'|format(hour) }}">{{ '%02d:00'|format(hour) }}</option>
+                    {% endfor %}
+                </select></label>
+                <label class="time-field">結束時間<select name="end_time" required>
+                    <option value="" selected disabled>請選擇結束時間</option>
+                    {% for hour in range(1, 24) %}
+                    <option value="{{ '%02d:00'|format(hour) }}">{{ '%02d:00'|format(hour) }}</option>
+                    {% endfor %}
+                </select></label>
+                <button type="submit">儲存時段</button>
+            </form>
+            {% else %}
+            <p>目前沒有討論室資料。</p>
+            {% endif %}
 
-    <h3>管理功能</h3>
-    <ul>
-        <li>管理討論室</li>
-        <li>管理開放時間</li>
-        <li>查看預約狀況</li>
-        <li>管理使用者違規紀錄</li>
-    </ul>
-
-    <form action="/logout" method="POST">
-        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-        <button type="submit">登出</button>
-    </form>
+        </section>
+        <section class="panel desk">
+            <h2 id="room-log">討論室操作紀錄</h2>
+            {% for change in room_changes %}
+            <article>
+                <strong>{{ change.action }} · {{ change.room }}</strong>
+                <p><time datetime="{{ change.occurred_at }}">{{ change.occurred_at[:19]|replace('T', ' ') }}</time> · {{ change.actor }}</p>
+                {% for line in change.detail.splitlines() %}<p>{{ line[:-3] ~ '已移除固定時段' if change.action == '移除每週時段' and line.endswith(' → 未設定') else line }}</p>{% endfor %}
+            </article>
+            {% else %}
+            <p>這一頁沒有操作紀錄。</p>
+            {% endfor %}
+            {% if log_page > 1 or more_changes %}
+            <nav class="log-pages" aria-label="操作紀錄分頁">
+                {% if log_page > 1 %}
+                <a href="{{ url_for('admin_rooms', log_page=log_page-1, _anchor='room-log') }}">上一頁</a>
+                {% endif %}
+                <span>第 {{ log_page }} 頁</span>
+                {% if more_changes %}
+                <a href="{{ url_for('admin_rooms', log_page=log_page+1, _anchor='room-log') }}">下一頁</a>
+                {% endif %}
+            </nav>
+            {% endif %}
+        </section>
+        {% else %}
+        <section class="staff-intro">
+            <small>{{ schedule_now[:10]|replace('-', ' / ') }}</small>
+            <h2>館員首頁</h2>
+            <p>查看今日預約、辦理報到，或調整討論室開放時段。</p>
+            {% include "_study_art.html" %}
+        </section>
+        <nav class="shortcuts" aria-label="管理功能">
+        {% for endpoint,title,description,ink,wash,icon in [
+            ('admin_reservations','查看預約狀況','查詢預約、辦理報到與提前結束','#126448','#dcf5e9','M3 5h18v16H3zM3 10h18M8 3v4m8-4v4M8 15l3 3 5-5'),
+            ('admin_rooms','管理討論室','編輯房間、設備與開放時段','#235fa1','#e4efff','M4 21V4h16v17M2 21h20M8 21V8h8v13M13 14h.1'),
+            ('admin_points','違規點數管理','查詢停權紀錄與調整學生點數','#965302','#fff0cf','M12 3L3 7v5q0 6 9 10 9-4 9-10V7zM12 8v5m0 3v.1'),
+            ('notifications','通知中心','查看寄送結果與重試失敗通知','#67449c','#f0e8ff','M2 5h20v14H2zM2 5l10 8L22 5')
+        ] %}
+            <a class="panel" href="{{ url_for(endpoint) }}" style="--ink:{{ ink }};--wash:{{ wash }}">
+                <svg viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" fill="none" aria-hidden="true"><path d="{{ icon }}"/></svg>
+                <span><strong>{{ title }}</strong><small>{{ description }}</small></span>
+                <i aria-hidden="true">→</i>
+            </a>
+        {% endfor %}
+        </nav>
+        {% endif %}
+    </main>
 </body>
 </html>
