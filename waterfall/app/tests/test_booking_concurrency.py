@@ -15,9 +15,12 @@ from sqlalchemy.orm import Session
 from sqlalchemy.schema import CreateSchema, DropSchema
 
 from app.extensions import db
-from app.models import Booking, BookingStatus, NotificationRecord, WaitlistEntry, WaitlistStatus
+from app.models import (
+    Booking, BookingStatus, InvitationStatus, NotificationRecord, WaitlistEntry, WaitlistStatus,
+)
 from app.services.availability_policy import Violation
 from app.services.booking_service import BookingError, cancel_booking, create_booking
+from app.services.invitation_service import accept_invitation, create_pending_booking
 from app.services.waitlist_service import WaitlistError, join_waitlist
 
 
@@ -145,3 +148,55 @@ def test_concurrent_waitlist_requests_only_one_wins(
             assert entry.status == WaitlistStatus.PROMOTED and active.requester_id == "b"
             assert session.get(Booking, booking_id).status == BookingStatus.CANCELLED
             assert sorted(kinds) == ["BOOKING_CANCELLED", "BOOKING_CONFIRMED", "WAITLIST_PROMOTED"]
+
+
+@pytest.mark.parametrize("conflict", [False, True])
+def test_last_two_invitees_reply_concurrently_once(postgres, booking_dependencies, now, slot, conflict):
+    period = slot(10, 12)
+    with Session(postgres) as session, session.begin():
+        if conflict:
+            create_booking("r1", period, "b", now=now, session=session)
+        pending = create_pending_booking(
+            "r1", period, "a", ["no-b", "c@example.test"],
+            agree_to_waitlist=True, now=now, session=session,
+        ).booking
+        booking_id = pending.id
+        replies = [(i.id, i.invitee_id) for i in pending.invitations]
+
+    ready = Barrier(2, timeout=30)
+
+    def accept(reply):
+        invitation_id, actor = reply
+        with Session(postgres) as session, session.begin():
+            session.execute(text("SET LOCAL lock_timeout = '10s'"))
+            pid = session.scalar(select(func.pg_backend_pid()))
+            ready.wait()
+            result = accept_invitation(
+                invitation_id, actor, campus_tz=period.campus_tz, now=now, session=session
+            )
+            return pid, len(result.enqueued_notification_ids)
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(accept, replies))
+    assert len({pid for pid, _ in results}) == 2
+    assert sorted(count for _, count in results) == [0, 3]
+    with Session(postgres) as session:
+        original = session.get(Booking, booking_id)
+        assert all(i.status == InvitationStatus.ACCEPTED for i in original.invitations)
+        assert session.scalar(select(func.count()).select_from(Booking)) == (2 if conflict else 1)
+        if conflict:
+            assert original.status == BookingStatus.CANCELLED
+            entry = session.scalars(select(WaitlistEntry)).one()
+            assert entry.status == WaitlistStatus.WAITING
+            assert {p.student_id for p in entry.participants} == {"b", "c"}
+            expected = "WAITLIST_JOINED"
+        else:
+            assert original.status == BookingStatus.BOOKED
+            assert {p.student_id for p in original.participants} == {"b", "c"}
+            assert session.scalar(select(WaitlistEntry)) is None
+            expected = "BOOKING_CONFIRMED"
+        recipients = session.scalars(
+            select(NotificationRecord.recipient_id).where(NotificationRecord.notification_type == expected)
+        ).all()
+        assert sorted(recipients) == ["a", "b", "c"]
+        assert session.scalar(select(func.count()).select_from(NotificationRecord)) == (6 if conflict else 5)
