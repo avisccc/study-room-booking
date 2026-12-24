@@ -1,0 +1,77 @@
+{% extends "base.html" %}
+{% block title %}討論室查詢｜討論室預約系統{% endblock %}
+<p style="margin: 0.25rem 0 0.85rem; font-size: 0.88rem; color: #475569;">
+  註：本頁僅顯示房間於該時段是否空閒；實際建立預約仍須符合整點且單次 1～4 小時等規則（FR-12）。
+</p>
+{% block content %}
+<div class="card">
+  <h1 style="margin-top: 0; font-size: 1.3rem;">討論室與可用時段查詢</h1>
+  {% if error %}
+    <div class="flash error">{{ error }}</div>
+  {% endif %}
+  <form method="get" action="{{ url_for('rooms.list_rooms_page') }}">
+    <div class="grid">
+      <div>
+        <label for="min_capacity">最少容納人數</label>
+        <input id="min_capacity" name="min_capacity" type="number" min="1" value="{{ request.args.get('min_capacity', '') }}">
+      </div>
+      <div>
+        <label for="equipment">設備標籤（逗號分隔）</label>
+        <input id="equipment" name="equipment" type="text" placeholder="whiteboard, monitor" value="{{ request.args.get('equipment', '') }}">
+      </div>
+      <div>
+        <label for="date">日期（台北時間）</label>
+        <input id="date" name="date" type="date" value="{{ request.args.get('date', '') }}">
+      </div>
+      <div>
+        <label for="start_hour">開始整點（0–23）</label>
+        <input id="start_hour" name="start_hour" type="number" min="0" max="23" value="{{ request.args.get('start_hour', '') }}">
+      </div>
+      <div>
+        <label for="end_hour">結束整點（1–24）</label>
+        <input id="end_hour" name="end_hour" type="number" min="1" max="24" value="{{ request.args.get('end_hour', '') }}">
+      </div>
+    </div>
+    <div style="margin-top: 0.85rem; display: flex; align-items: center; gap: 1rem;">
+      <label style="display: inline-flex; align-items: center; gap: 0.35rem; margin: 0;">
+        <input style="width: auto;" type="checkbox" name="only_available" value="1" {% if request.args.get('only_available') %}checked{% endif %}>
+        僅顯示空閒
+      </label>
+      <button type="submit">查詢</button>
+    </div>
+  </form>
+</div>
+
+{% for room in rooms %}
+  <div class="card">
+    <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.5rem;">
+      <strong>{{ room.name }}（{{ room.capacity }} 人）</strong>
+      {% if room.available is sameas true %}
+        <span class="badge ok">該時段空閒</span>
+      {% elif room.available is sameas false %}
+        <span class="badge off">該時段無空閒</span>
+      {% endif %}
+    </div>
+    <div style="margin: 0.5rem 0;">
+      {% for tag in room.equipment_tags %}
+        <span class="badge">{{ tag }}</span>
+      {% endfor %}
+    </div>
+    <div style="font-size: 0.9rem; color: #475569;">
+      {% for s in room.schedules %}
+        <div>
+          {% if s.specific_date %}
+            特定日期 {{ s.specific_date.isoformat() }}
+          {% else %}
+            {{ day_labels[s.day_of_week] }}
+          {% endif %}：{{ "%02d:00"|format(s.open_hour) }}–{{ "%02d:00"|format(s.close_hour) }}
+        </div>
+      {% else %}
+        <div>尚未設定開放時間</div>
+      {% endfor %}
+    </div>
+  </div>
+{% else %}
+  <div class="card">沒有符合條件的討論室。</div>
+{% endfor %}
+{% endblock %}
