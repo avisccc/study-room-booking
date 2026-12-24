@@ -10,3 +10,4 @@
 | 2026-11-11 | A | 瀑布 | Codex | 依全員審查建議檢查並修訂兩份來源文件 | 接受 | 修訂結果符合組員的建議，沒有與其他既有規則衝突 | 省下 30 分鐘 |
 | 2026-12-18 | A | 瀑布 | Codex | 盤點最新版 repo，將共同來源、SRS v1.1、現行 SDS、UML v3、追溯表、測試計畫及實作分工對齊帳密登入與 Flask／PostgreSQL／Vercel | 接受 | 保留 HW5 歷史成果與既有業務編號；修正已知設計矛盾 | 省下 60 分鐘 |
 | 2026-12-23 | C | 瀑布 | Gemini | 依 SRS v1.1 建立 `waterfall/app/` 的 Python/Flask 骨架、SQLAlchemy 模型、Alembic 遷移、`seed.py`、煙霧測試與 6 個共用服務介面，並對齊 `SDS.md` 與 `class-diagram-v3.mmd` | 部分接受 | 人工修正放錯資料夾的檔案、`README.md` 與 `.gitignore`；對照現行 `SDS.md`／`class-diagram-v3.mmd` 補齊 `BookingParticipant`、`WaitlistParticipant`、未到場唯一鍵、`SuspensionRecord` 解除欄、`LibrarianAuditLog` 欄位、移除冗餘 `current_points`，並調整 `auth_service`／`notification_service` 介面與 `SDS.md` SOUP 表 | 省下約 100 分鐘（請依實際調整） |
+| 2026-12-24 | A | 瀑布 | Codex / GPT-6 | 依 SRS v1.1、SDS v1.1 與 UML v3 草擬 A01 時段與預約可用性規則，以記憶體 SQLite 和測試替身驗證時段、占用、額度、停權與容量邊界 |  |  |  |
