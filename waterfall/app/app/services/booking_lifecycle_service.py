@@ -16,6 +16,7 @@ from app.models import (
     BookingStatus,
     LibrarianActionType,
     LibrarianAuditLog,
+    WaitlistEntry,
 )
 from app.services.device_service import DeviceGateway, deactivate_room_devices_on_end_or_no_show
 from app.services.invitation_service import expire_overdue_pending_bookings
@@ -48,6 +49,7 @@ class ReconcileScope:
     booking_ids: tuple[str, ...] | None = None
     start_from: datetime | None = None
     start_to: datetime | None = None
+    waitlist_ids: tuple[str, ...] | None = None
 
 
 @dataclass(frozen=True)
@@ -114,7 +116,15 @@ def _build_booking_scope_filters(
     start_from: datetime | None,
     start_to: datetime | None,
 ) -> list | None:
-    """回傳 SQLAlchemy 篩選條件；若指定空集合導致交集為空則回傳 None。"""
+    """回傳 SQLAlchemy 篩選條件；無預約範圍條件或交集為空時回傳 None。"""
+    if (
+        scope.room_ids is None
+        and scope.student_db_id is None
+        and scope.booking_ids is None
+        and start_from is None
+    ):
+        return None
+
     filters: list = []
     if scope.room_ids is not None:
         if len(scope.room_ids) == 0:
@@ -210,16 +220,17 @@ def reconcile_bookings_in_scope(
     *,
     now: datetime | None = None,
     device_gateway: DeviceGateway | None = None,
+    include_reminders: bool = False,
     session: Session | None = None,
 ) -> ReconcileResult:
     """
-    FR-33, FR-34, FR-37, FR-47, FR-48, NFR-13, SDS 5.7 固定順序（條件更新確保冪等）：
+    FR-33, FR-34, FR-37, FR-42, FR-47, FR-48, NFR-13, SDS 5.7 固定順序（條件更新確保冪等）：
     1. 待確認申請逾期（PENDING_CONFIRMATION 且 now >= start_time）-> CANCELLED、結束未回覆邀請、enqueue 通知
     2. 其他到期預約狀態與設備同步（BOOKED 逾 +10 分鐘 -> NO_SHOW 關設備；CHECKED_IN 達 end_time -> COMPLETED 關設備）
     3. 未到場記點與停權評估（透過 penalty_service 並 enqueue 通知）
-    4. 範圍內候補失效（now >= start_time 之 WAITING -> EXPIRED、更新 status_changed_at、enqueue 通知）
+    4. 範圍內候補失效（now >= start_time 之 WAITING -> EXPIRED；支援指定 waitlist_ids，不波及無關候補）
     5. 點數自動恢復與停權自然到期（不因既有 >=3 點重啟停權，且僅限本範圍相關學生）
-    6. 必要提醒（開始 <=30 分鐘、結束 <=10 分鐘，僅預約者且去重）
+    6. 必要提醒（開始 <=30 分鐘、結束 <=10 分鐘，僅預約者且去重；預設關閉，由館員查詢明確啟用）
     """
     sess = _resolve_session(session)
     current_now = _resolve_now(now)
@@ -230,6 +241,7 @@ def reconcile_bookings_in_scope(
         scope.room_ids is None
         and scope.student_db_id is None
         and scope.booking_ids is None
+        and scope.waitlist_ids is None
         and start_from is None
     ):
         return ReconcileResult([], [], [], [], [])
@@ -357,12 +369,26 @@ def reconcile_bookings_in_scope(
         synced_in_step3.add(requester_id)
         enqueued_ids.extend(ns_res.enqueued_notification_ids)
 
-    # 4. 範圍內候補失效（僅於未指定 booking_ids 縮小對象時處理，避免波及無關候補）
+    # 4. 範圍內候補失效（支援 waitlist_ids 搭配 booking_ids=() 或混合指定；未指定 waitlist_ids 且指定 booking_ids 時略過）
     empty_rooms = scope.room_ids is not None and len(scope.room_ids) == 0
-    if scope.booking_ids is None and not empty_rooms:
+    empty_waitlists = scope.waitlist_ids is not None and len(scope.waitlist_ids) == 0
+    has_waitlist_target = (
+        scope.room_ids is not None
+        or scope.student_db_id is not None
+        or scope.waitlist_ids is not None
+        or start_from is not None
+    )
+    should_reconcile_waitlists = (
+        has_waitlist_target
+        and not empty_rooms
+        and not empty_waitlists
+        and (scope.waitlist_ids is not None or scope.booking_ids is None)
+    )
+    if should_reconcile_waitlists:
         exp_wl = expire_overdue_waitlist_entries(
             room_ids=scope.room_ids,
             student_db_id=scope.student_db_id,
+            waitlist_ids=scope.waitlist_ids,
             start_from=start_from,
             start_to=start_to,
             now=current_now,
@@ -370,10 +396,15 @@ def reconcile_bookings_in_scope(
         )
         expired_waitlist_ids.extend(exp_wl.expired_ids)
         enqueued_ids.extend(exp_wl.enqueued_notification_ids)
+        if exp_wl.expired_ids:
+            wl_req_ids = sess.scalars(
+                select(WaitlistEntry.requester_id).where(WaitlistEntry.id.in_(exp_wl.expired_ids))
+            ).all()
+            affected_student_ids.update(wl_req_ids)
 
-    # 6a. 先查詢範圍內仍須提醒的預約，把其預約者一併納入步驟 5 補算名單（FR-48 不掃全校）
+    # 6a. 僅於明確啟用提醒（館員查詢）時查詢待提醒預約並納入步驟 5 補算名單（FR-42, FR-48）
     reminder_candidates: list[Booking] = []
-    if booking_filters is not None:
+    if include_reminders and booking_filters is not None:
         start_upper = current_now + START_REMINDER_WINDOW
         end_upper = current_now + END_REMINDER_WINDOW
         reminder_candidates = list(
@@ -409,8 +440,9 @@ def reconcile_bookings_in_scope(
         enqueued_ids.extend(sync_res.enqueued_notification_ids)
 
     # 6. 必要提醒（開始 <=30 分鐘、結束 <=10 分鐘，僅預約者且去重）
-    for booking in reminder_candidates:
-        _enqueue_reminders_for_booking(sess, booking, current_now, enqueued_ids)
+    if include_reminders:
+        for booking in reminder_candidates:
+            _enqueue_reminders_for_booking(sess, booking, current_now, enqueued_ids)
 
     sess.flush()
     return ReconcileResult(
@@ -627,11 +659,12 @@ def query_bookings_for_librarian_with_notifications(
             ),
             now=current_now,
             device_gateway=device_gateway,
+            include_reminders=True,
             session=sess,
         )
         reconcile_res = _merge_reconcile_results(reconcile_res, res_window)
 
-        # 2) 若有跨午夜（start_time < window_start 但結束時間落入本區間）的預約，也一併補算
+        # 2) 若有跨午夜（start_time < window_start 但結束時間落入本區間）的預約，也一併補算與提醒
         cross_ids = list(
             sess.scalars(
                 select(Booking.id).where(
@@ -645,6 +678,7 @@ def query_bookings_for_librarian_with_notifications(
                 ReconcileScope(room_ids=room_filter, booking_ids=tuple(cross_ids)),
                 now=current_now,
                 device_gateway=device_gateway,
+                include_reminders=True,
                 session=sess,
             )
             reconcile_res = _merge_reconcile_results(reconcile_res, res_cross)
@@ -653,6 +687,7 @@ def query_bookings_for_librarian_with_notifications(
             ReconcileScope(room_ids=(cleaned_room_id,)),
             now=current_now,
             device_gateway=device_gateway,
+            include_reminders=True,
             session=sess,
         )
     else:
@@ -675,6 +710,7 @@ def query_bookings_for_librarian_with_notifications(
                 ReconcileScope(booking_ids=tuple(candidate_ids)),
                 now=current_now,
                 device_gateway=device_gateway,
+                include_reminders=True,
                 session=sess,
             )
 

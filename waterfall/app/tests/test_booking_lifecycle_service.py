@@ -239,7 +239,7 @@ def test_reconcile_pending_waitlist_decay_and_reminders(ctx) -> None:
     db.session.add(BookingParticipant(booking_id=upcoming.id, student_id=s2.id))
     db.session.commit()
 
-    # 開始前 30 分鐘：pending 逾期、wl 失效、s1 舊點數恢復（s3 不動）、開始提醒只給 s1
+    # 開始前 30 分鐘：預設 include_reminders=False，pending 逾期、wl 失效、s1 舊點數恢復（s3 不動），但不觸發提醒
     t_remind = start - timedelta(minutes=30)
     res = reconcile_bookings_in_scope(
         ReconcileScope(room_ids=(r1.id,)),
@@ -253,7 +253,21 @@ def test_reconcile_pending_waitlist_decay_and_reminders(ctx) -> None:
     assert db.session.query(PenaltyPointItem).filter_by(student_id=s1.id, is_offset=False).count() == 0
     assert db.session.query(PenaltyPointItem).filter_by(student_id=s3.id, is_offset=False).count() == 1
     assert db.session.query(SuspensionRecord).count() == 0
+    assert (
+        db.session.query(NotificationRecord)
+        .filter_by(business_event_key=f"booking-start-reminder:{upcoming.id}")
+        .count()
+        == 0
+    )
 
+    # 明確啟用 include_reminders=True 時，開始提醒只給 s1 且重複執行不重複建立
+    reconcile_bookings_in_scope(
+        ReconcileScope(room_ids=(r1.id,)),
+        now=t_remind,
+        include_reminders=True,
+        session=db.session,
+    )
+    db.session.commit()
     start_notifs = (
         db.session.query(NotificationRecord)
         .filter_by(business_event_key=f"booking-start-reminder:{upcoming.id}")
@@ -262,8 +276,12 @@ def test_reconcile_pending_waitlist_decay_and_reminders(ctx) -> None:
     assert len(start_notifs) == 1
     assert start_notifs[0].recipient_id == s1.id
 
-    # 重複執行不重複寄提醒
-    reconcile_bookings_in_scope(ReconcileScope(room_ids=(r1.id,)), now=t_remind, session=db.session)
+    reconcile_bookings_in_scope(
+        ReconcileScope(room_ids=(r1.id,)),
+        now=t_remind,
+        include_reminders=True,
+        session=db.session,
+    )
     db.session.commit()
     assert (
         db.session.query(NotificationRecord)
@@ -272,6 +290,198 @@ def test_reconcile_pending_waitlist_decay_and_reminders(ctx) -> None:
         == 1
     )
 
+def test_reconcile_waitlist_ids_and_mixed_scope(ctx) -> None:
+    s1, s2, s3, _, r1, _, _, _ = ctx
+    past = datetime(2026, 12, 25, 1, 0, tzinfo=timezone.utc)
+    now = past + timedelta(hours=1)
+
+    b_overdue = Booking(
+        room_id=r1.id,
+        requester_id=s1.id,
+        start_time=past,
+        end_time=past + timedelta(hours=2),
+        status=BookingStatus.BOOKED,
+    )
+    b_other = Booking(
+        room_id=r1.id,
+        requester_id=s2.id,
+        start_time=past,
+        end_time=past + timedelta(hours=2),
+        status=BookingStatus.BOOKED,
+    )
+    wl1 = WaitlistEntry(
+        room_id=r1.id,
+        requester_id=s1.id,
+        start_time=past,
+        end_time=past + timedelta(hours=2),
+        status=WaitlistStatus.WAITING,
+    )
+    wl2 = WaitlistEntry(
+        room_id=r1.id,
+        requester_id=s2.id,
+        start_time=past,
+        end_time=past + timedelta(hours=2),
+        status=WaitlistStatus.WAITING,
+    )
+    wl3 = WaitlistEntry(
+        room_id=r1.id,
+        requester_id=s3.id,
+        start_time=past,
+        end_time=past + timedelta(hours=2),
+        status=WaitlistStatus.WAITING,
+    )
+    wl_other = WaitlistEntry(
+        room_id=r1.id,
+        requester_id=s3.id,
+        start_time=past,
+        end_time=past + timedelta(hours=2),
+        status=WaitlistStatus.WAITING,
+    )
+    db.session.add_all([b_overdue, b_other, wl1, wl2, wl3, wl_other])
+    db.session.commit()
+
+    # 空集合不執行任何處理
+    r_empty = reconcile_bookings_in_scope(
+        ReconcileScope(booking_ids=(), waitlist_ids=()),
+        now=now,
+        session=db.session,
+    )
+    assert r_empty.marked_no_show_ids == []
+    assert r_empty.expired_waitlist_ids == []
+    assert r_empty.enqueued_notification_ids == []
+
+    # booking_ids=() 搭配指定 waitlist_ids：只處理 wl1，不動任何預約與其他候補
+    r_wl1 = reconcile_bookings_in_scope(
+        ReconcileScope(booking_ids=(), waitlist_ids=(wl1.id,)),
+        now=now,
+        session=db.session,
+    )
+    db.session.commit()
+    assert r_wl1.expired_waitlist_ids == [wl1.id]
+    assert r_wl1.marked_no_show_ids == []
+    assert db.session.get(WaitlistEntry, wl1.id).status == WaitlistStatus.EXPIRED
+    assert db.session.get(WaitlistEntry, wl2.id).status == WaitlistStatus.WAITING
+    assert db.session.get(Booking, b_overdue.id).status == BookingStatus.BOOKED
+
+    # 僅傳 waitlist_ids（未傳 booking_ids）：同樣不擴大至預約或其他候補
+    r_wl2 = reconcile_bookings_in_scope(
+        ReconcileScope(waitlist_ids=(wl2.id,)),
+        now=now,
+        session=db.session,
+    )
+    db.session.commit()
+    assert r_wl2.expired_waitlist_ids == [wl2.id]
+    assert r_wl2.marked_no_show_ids == []
+    assert db.session.get(WaitlistEntry, wl2.id).status == WaitlistStatus.EXPIRED
+    assert db.session.get(WaitlistEntry, wl3.id).status == WaitlistStatus.WAITING
+    assert db.session.get(Booking, b_overdue.id).status == BookingStatus.BOOKED
+
+    # 同時指定 booking_ids 與 waitlist_ids：僅處理指定的 b_overdue 與 wl3
+    r_mixed = reconcile_bookings_in_scope(
+        ReconcileScope(booking_ids=(b_overdue.id,), waitlist_ids=(wl3.id,)),
+        now=now,
+        session=db.session,
+    )
+    db.session.commit()
+    assert r_mixed.marked_no_show_ids == [b_overdue.id]
+    assert r_mixed.expired_waitlist_ids == [wl3.id]
+    assert db.session.get(Booking, b_overdue.id).status == BookingStatus.NO_SHOW
+    assert db.session.get(WaitlistEntry, wl3.id).status == WaitlistStatus.EXPIRED
+    assert db.session.get(Booking, b_other.id).status == BookingStatus.BOOKED
+    assert db.session.get(WaitlistEntry, wl_other.id).status == WaitlistStatus.WAITING
+
+    # 僅指定 booking_ids（未指定 waitlist_ids）：仍不得波及無關候補 wl_other
+    r_booking_only = reconcile_bookings_in_scope(
+        ReconcileScope(booking_ids=(b_other.id,)),
+        now=now,
+        session=db.session,
+    )
+    db.session.commit()
+    assert r_booking_only.marked_no_show_ids == [b_other.id]
+    assert r_booking_only.expired_waitlist_ids == []
+    assert db.session.get(WaitlistEntry, wl_other.id).status == WaitlistStatus.WAITING
+
+
+def test_reminders_only_triggered_by_librarian_query(ctx) -> None:
+    s1, s2, _, _, r1, _, _, _ = ctx
+    # 台北 2026-12-25 10:00–12:00 (UTC 02:00–04:00) 與 12:00–13:00 (UTC 04:00–05:00)
+    b_checked_in_start = datetime(2026, 12, 25, 2, 0, tzinfo=timezone.utc)
+    b_checked_in_end = datetime(2026, 12, 25, 4, 0, tzinfo=timezone.utc)
+    now = b_checked_in_end - timedelta(minutes=5)  # 台北 11:55
+
+    # s1 另有逾 7 天舊點數，學生端房間查詢不應順帶補算或觸發結束提醒
+    db.session.add(PenaltyPointItem(student_id=s1.id, occurred_at=now - timedelta(days=8)))
+    b_checked_in = Booking(
+        room_id=r1.id,
+        requester_id=s1.id,
+        start_time=b_checked_in_start,
+        end_time=b_checked_in_end,
+        status=BookingStatus.CHECKED_IN,
+        checked_in_at=b_checked_in_start,
+    )
+    b_upcoming = Booking(
+        room_id=r1.id,
+        requester_id=s2.id,
+        start_time=b_checked_in_end,
+        end_time=b_checked_in_end + timedelta(hours=1),
+        status=BookingStatus.BOOKED,
+    )
+    db.session.add_all([b_checked_in, b_upcoming])
+    db.session.flush()
+    db.session.add(BookingParticipant(booking_id=b_checked_in.id, student_id=s2.id))
+    db.session.commit()
+
+    # 預設（如學生端查房）呼叫：不產生開始／結束提醒，也不順帶補算 s1 舊點數
+    reconcile_bookings_in_scope(
+        ReconcileScope(room_ids=(r1.id,)),
+        now=now,
+        session=db.session,
+    )
+    db.session.commit()
+    assert (
+        db.session.query(NotificationRecord)
+        .filter(NotificationRecord.notification_type.in_(("START_REMINDER", "END_REMINDER")))
+        .count()
+        == 0
+    )
+    assert db.session.query(PenaltyPointItem).filter_by(student_id=s1.id, is_offset=False).count() == 1
+
+    # 館員查詢：觸發 s1 的 END_REMINDER 與 s2 的 START_REMINDER（僅預約者）
+    query_bookings_for_librarian(
+        target_date=date(2026, 12, 25),
+        room_id=r1.id,
+        now=now,
+        session=db.session,
+    )
+    db.session.commit()
+    end_notifs = (
+        db.session.query(NotificationRecord)
+        .filter_by(business_event_key=f"booking-end-reminder:{b_checked_in.id}")
+        .all()
+    )
+    start_notifs = (
+        db.session.query(NotificationRecord)
+        .filter_by(business_event_key=f"booking-start-reminder:{b_upcoming.id}")
+        .all()
+    )
+    assert len(end_notifs) == 1 and end_notifs[0].recipient_id == s1.id
+    assert len(start_notifs) == 1 and start_notifs[0].recipient_id == s2.id
+    assert db.session.query(PenaltyPointItem).filter_by(student_id=s1.id, is_offset=False).count() == 0
+
+    # 再次館員查詢不得重複寄送
+    query_bookings_for_librarian(
+        target_date=date(2026, 12, 25),
+        room_id=r1.id,
+        now=now,
+        session=db.session,
+    )
+    db.session.commit()
+    assert (
+        db.session.query(NotificationRecord)
+        .filter(NotificationRecord.notification_type.in_(("START_REMINDER", "END_REMINDER")))
+        .count()
+        == 2
+    )
 
 def test_complete_early_auto_complete_end_reminder_and_cross_midnight_query(ctx) -> None:
     s1, s2, _, lib, r1, _, d1, _ = ctx
