@@ -8,3 +8,6 @@
 | 12/19 | hsichunyin | agile | ChatGPT | 設備權限與預約結束的自動化測試 | 接受 | 沿用團隊 unittest 與 db_fixture 架構 | 未量化 |
 | 12/19 | hsichunyin | agile | ChatGPT | PostgreSQL 相容性問題分析與修復 | 接受 | 使用兩種資料庫重新執行測試確認 | 未量化 |
 | 12/20 | hsichunyin | agile | ChatGPT | HTTP 權限測試與 UML 文件 | 接受並檢查 | 依實際程式流程補充測試及文件 | 未量化 |
+| 12/24 | hsichunyin | agile | ChatGPT | 智慧空間長期使用與設備數據分析 | 接受並驗證 | 延伸既有設備及預約紀錄 | 未量化 |
+| 12/24 | hsichunyin | agile | ChatGPT | 統計圖表、熱力圖及 CSV 匯出 | 接受 | 完成本機操作驗收 | 未量化 |
+| 12/24 | hsichunyin | agile | ChatGPT | 合成展示資料與分析功能自動化測試 | 接受並驗證 | SQLite 與 PostgreSQL 測試通過 | 未量化 |

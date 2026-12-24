@@ -1,0 +1,345 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>智慧空間營運分析</title>
+</head>
+
+{% include "_staff.html" %}
+
+<style>
+.analytics-hero {
+    background:linear-gradient(120deg,#153e32,#286951);
+    color:white;
+    padding:32px;
+    border-radius:18px;
+    margin-bottom:20px;
+}
+.analytics-hero h2 {font-size:30px;margin:0 0 10px}
+.analytics-hero p {margin:0;color:#cde5da}
+.analytics-grid {
+    display:grid;
+    grid-template-columns:repeat(4,minmax(0,1fr));
+    gap:16px;
+    margin:20px 0;
+}
+.analytics-kpi {
+    background:white;
+    padding:22px;
+    border:1px solid #dce8e1;
+    border-radius:14px;
+}
+.analytics-kpi small {color:#587267;display:block}
+.analytics-kpi strong {
+    color:#17634e;
+    font-size:28px;
+    display:block;
+    margin-top:10px;
+    overflow-wrap:anywhere;
+}
+.analytics-chart {
+    display:grid;
+    grid-template-columns:1fr 1fr;
+    gap:16px;
+    margin:20px 0;
+}
+.analytics-chart .panel {min-width:0}
+.chart-row {
+    display:grid;
+    grid-template-columns:90px minmax(0,1fr) 70px;
+    align-items:center;
+    gap:10px;
+    font-size:13px;
+    margin:10px 0;
+}
+.chart-track {
+    background:#e9f0ec;
+    border-radius:5px;
+    height:22px;
+    overflow:hidden;
+}
+.chart-bar {
+    background:#398b6b;
+    height:100%;
+    border-radius:5px;
+}
+.analytics-scroll {
+    overflow:auto;
+    max-width:100%;
+}
+.heatmap {
+    width:100%;
+    border-spacing:3px;
+    min-width:1000px;
+    text-align:center;
+    font-size:12px;
+}
+.heatmap td {
+    min-width:34px;
+    height:42px;
+    padding:4px;
+    border-radius:5px;
+    color:#123c2d;
+}
+.heatmap th {padding:5px}
+.analytics-note {
+    color:#587267;
+    font-size:13px;
+    line-height:1.7;
+    margin-top:14px;
+}
+.trend-scroll {
+    max-height:420px;
+    overflow:auto;
+}
+.analytics-panel {margin-bottom:20px}
+.analytics-advice {
+    background:#edf6f0;
+    border-radius:12px;
+    padding:18px;
+    line-height:1.8;
+    margin-top:12px;
+}
+@media(max-width:900px) {
+    .analytics-grid {grid-template-columns:1fr 1fr}
+    .analytics-chart {grid-template-columns:1fr}
+}
+@media(max-width:480px) {
+    .analytics-kpi {padding:14px}
+    .analytics-kpi strong {font-size:22px}
+    .analytics-hero {padding:22px}
+}
+</style>
+
+<div class="analytics-hero">
+    <h2>智慧空間營運分析</h2>
+    <p>預約、空間使用及設備運作的長期數據管理</p>
+    {% if demo_mode %}
+    <p style="margin-top:12px;color:#ffe4a3">
+        展示模式：以下數據為人工模擬歷史紀錄，非實際館方營運資料。
+    </p>
+    {% endif %}
+</div>
+
+<section class="panel desk analytics-panel">
+    <h2>統計期間</h2>
+
+    <form method="get"
+          action="{{ url_for('admin_analytics') }}"
+          class="opening-form">
+
+        <label>日期範圍
+            <select name="period">
+                {% for value,label in [
+                    ('7','最近 7 天'),
+                    ('30','最近 30 天'),
+                    ('90','最近 90 天'),
+                    ('365','最近一年'),
+                    ('all','歷年累計'),
+                    ('custom','自訂日期')
+                ] %}
+                <option value="{{ value }}"
+                    {% if period == value %}selected{% endif %}>
+                    {{ label }}
+                </option>
+                {% endfor %}
+            </select>
+        </label>
+
+        <label>開始日期
+            <input type="date" name="start"
+                   value="{{ start }}" max="{{ today }}">
+        </label>
+
+        <label>結束日期
+            <input type="date" name="end"
+                   value="{{ end }}" max="{{ today }}">
+        </label>
+
+        <button type="submit">查詢數據</button>
+        <button type="submit" name="download" value="csv">
+            匯出 CSV
+        </button>
+    </form>
+
+    <small>若選擇自訂日期，才會使用輸入的開始及結束日期。</small>
+
+    {% if error %}
+    <p class="error" role="alert">{{ error }}</p>
+    {% endif %}
+</section>
+
+{% if report %}
+{% set s = report.summary %}
+
+<div class="analytics-grid">
+    <div class="analytics-kpi">
+        <small>累計預約數</small>
+        <strong>{{ s.bookings }} 筆</strong>
+    </div>
+    <div class="analytics-kpi">
+        <small>報到推估使用時數</small>
+        <strong>{{ s.usage_hours }} 小時</strong>
+    </div>
+    <div class="analytics-kpi">
+        <small>設備累計啟用</small>
+        <strong>{{ s.device_hours }} 小時</strong>
+    </div>
+    <div class="analytics-kpi">
+        <small>已確認未到場比例</small>
+        <strong>
+            {% if s.no_show_rate is not none %}
+                {{ s.no_show_rate }}%
+            {% else %}無資料{% endif %}
+        </strong>
+    </div>
+</div>
+
+<section class="panel desk analytics-panel">
+    <h2>預約與使用概況</h2>
+    <p>統計區間：{{ report.start_date }} 至 {{ report.end_date }}</p>
+    <p>累計報到：{{ s.checked_in }} 筆；
+       未到場：{{ s.no_show }} 筆；
+       已取消：{{ s.cancelled }} 筆；
+       尚無報到或未到場結果：{{ s.unresolved }} 筆。</p>
+    <p>預約占用時數：{{ s.scheduled_hours }} 小時。</p>
+</section>
+
+<div class="analytics-chart">
+
+    <section class="panel">
+        <h2>各討論室使用時數</h2>
+        {% set maximum = (report.rooms | map(attribute='usage_hours') | max | default(0, true)) %}
+        {% for room in report.rooms %}
+        <div class="chart-row">
+            <span>{{ room.room }}</span>
+            <div class="chart-track">
+                <div class="chart-bar"
+                     style="width:{{ room.usage_hours / maximum * 100 if maximum else 0 }}%">
+                </div>
+            </div>
+            <strong>{{ room.usage_hours }}h</strong>
+        </div>
+        {% else %}
+        <p>尚無房間統計資料。</p>
+        {% endfor %}
+    </section>
+
+    <section class="panel">
+        <h2>設備累計啟用時數</h2>
+        {% set maximum = report.devices | map(attribute='hours') | max %}
+        {% for device in report.devices %}
+        <div class="chart-row">
+            <span>{{ device.label }}</span>
+            <div class="chart-track">
+                <div class="chart-bar"
+                     style="width:{{ device.hours / maximum * 100 if maximum else 0 }}%">
+                </div>
+            </div>
+            <strong>{{ device.hours }}h</strong>
+        </div>
+        {% endfor %}
+    </section>
+
+</div>
+
+<section class="panel analytics-panel">
+    <h2>長期空間使用趨勢</h2>
+    <p>{{ '每月' if report.monthly else '每日' }}報到推估使用時數</p>
+
+    {% set maximum = report.trend | map(attribute='hours') | max %}
+
+    <div class="trend-scroll">
+        {% for item in report.trend %}
+        <div class="chart-row">
+            <span>{{ item.date }}</span>
+            <div class="chart-track">
+                <div class="chart-bar"
+                     style="width:{{ item.hours / maximum * 100 if maximum else 0 }}%">
+                </div>
+            </div>
+            <strong>{{ item.hours }}h</strong>
+        </div>
+        {% endfor %}
+    </div>
+</section>
+
+<section class="panel analytics-panel">
+    <h2>每週時段使用熱力圖</h2>
+    <p>依星期與小時統計平均使用房間數，尚未結束的時段不納入平均。</p>
+
+    <div class="analytics-scroll">
+    <table class="heatmap">
+        <thead>
+            <tr>
+                <th>星期</th>
+                {% for hour in range(24) %}
+                <th>{{ '%02d'|format(hour) }}</th>
+                {% endfor %}
+            </tr>
+        </thead>
+        <tbody>
+            {% set maximum = report.average_heatmap | map('max') | max %}
+            {% for row in report.average_heatmap %}
+            {% set weekday = loop.index0 %}
+            <tr>
+                <th>週{{ ['一','二','三','四','五','六','日'][loop.index0] }}</th>
+                {% for value in row %}
+                {% set level = value / maximum if maximum else 0 %}
+                <td style="background:rgba(24,139,87,{{ 0.06 + level * 0.75 }})"
+                    title="平均 {{ value }} 間，樣本 {{ report.heatmap_counts[weekday][loop.index0] }} 次">
+                    {{ value if report.heatmap_counts[weekday][loop.index0] else '—' }}
+                </td>
+                {% endfor %}
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+    </div>
+    <p class="analytics-note">顏色越深代表平均已記錄的使用需求越高。平均值包含已結束但無使用紀錄的日曆時段，並非開放時數使用率。</p>
+</section>
+
+<section class="panel desk analytics-panel">
+    <h2>智慧營運管理建議</h2>
+
+    {% if s.peak_hour is not none %}
+    <div class="analytics-advice">
+        <strong>尖峰時段安排</strong><br>
+        {{ '%02d:00'|format(s.peak_hour) }} 至
+        {{ '%02d:00'|format(s.peak_hour + 1) }}
+        為本統計區間平均使用需求最高的時段。
+        建議搭配館員報到工作量評估值班安排。
+    </div>
+
+    <div class="analytics-advice">
+        <strong>空間開放策略</strong><br>
+        比較各房間與時段的使用時數，
+        評估是否適合集中開放部分討論室。
+        調整前仍須確認現有預約與實際服務需求。
+    </div>
+    {% else %}
+    <p>目前尚無足夠的報到使用紀錄可提供分析。</p>
+    {% endif %}
+
+    {% if s.open_device_intervals %}
+    <div class="analytics-advice">
+        <strong>設備狀態檢查</strong><br>
+        統計截止時間有 {{ s.open_device_intervals }}
+        個尚未對應 OFF 紀錄的設備啟用區間。
+        建議確認是否存在延遲結算或未關閉設備。
+    </div>
+    {% endif %}
+
+    <p class="analytics-note">
+        本頁使用虛擬設備與預約系統資料，並非實際電表或人流感測器。
+        報到推估時數不代表精確在場時間；
+        歷史開放時數不足時不計算使用率。
+        管理建議應搭配完整服務需求及實際營運資料評估。
+    </p>
+</section>
+{% endif %}
+
+</main>
+</body>
+</html>
