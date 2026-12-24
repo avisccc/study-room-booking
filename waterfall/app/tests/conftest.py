@@ -1,5 +1,6 @@
 """A02 / A05 / A06 測試共用資料。只有明確要求 booking_dependencies 的測試使用替身。"""
 
+import re
 import sys
 from datetime import datetime, time, timedelta, timezone
 from types import SimpleNamespace
@@ -9,13 +10,18 @@ from zoneinfo import ZoneInfo
 import pytest
 from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session
+from werkzeug.security import generate_password_hash
 
 from app import create_app
 from app.extensions import db
-from app.models import NotificationRecord, RoomOpenSchedule, Student, StudyRoom
+from app.models import (
+    Booking, BookingParticipant, LibrarianAccount, NotificationRecord, RoomOpenSchedule, Student, StudyRoom,
+    VirtualDevice,
+)
 from app.services import auth_service, booking_lifecycle_service as lifecycle
 from app.services import notification_service, penalty_service, room_service
 from app.services.time_slot import TimeSlot
+from app.time_utils import FixedClock
 
 
 @pytest.fixture
@@ -163,3 +169,109 @@ def web(app, monkeypatch, booking_dependencies):
         reconcile=replace(lifecycle, "reconcile_bookings_in_scope", side_effect=lifecycle.reconcile_bookings_in_scope),
         dispatch=replace(notification_service, "dispatch_notifications", return_value=[]),
     )
+
+
+class PlanBrowser:
+    """已取得 CSRF token 的瀏覽器。call 可用 token 參數模擬缺少或竄改。"""
+
+    def __init__(self, client, token):
+        self.client, self.token = client, token
+        self.get = client.get
+
+    def call(self, method, path, json=None, *, token="valid"):
+        headers = {} if token is None else {"X-CSRFToken": self.token if token == "valid" else token}
+        return self.client.open(path, method=method, json={} if json is None else json, headers=headers)
+
+    def post(self, path, json=None, **kwargs):
+        return self.call("POST", path, json, **kwargs)
+
+
+class PlanSystem:
+    """test-plan.md 系統測試：真實登入、CSRF 與全部業務服務，只控制時間。"""
+
+    password = "test-pw"
+
+    def __init__(self, app, slot):
+        self.app, self.slot = app, slot
+
+    def at(self, hour, minutes=0, seconds=0):
+        """將系統時間設為台北 2026-12-24 的指定時刻。"""
+        moment = self.slot(hour, hour + 1).start + timedelta(minutes=minutes, seconds=seconds)
+        self.app.config["CLOCK"] = FixedClock(moment)
+        return moment
+
+    def anonymous(self):
+        client = self.app.test_client()
+        token = re.search(r'name="csrf_token" value="([^"]+)"', client.get("/login").text)[1]
+        return PlanBrowser(client, token)
+
+    def sign_in(self, browser, actor, **changes):
+        librarian = actor == "lib"
+        return browser.client.post("/login", data={
+            "csrf_token": browser.token, "role": "LIBRARIAN" if librarian else "STUDENT",
+            "account": "librarian" if librarian else f"no-{actor}", "password": self.password, **changes,
+        })
+
+    def login(self, actor):
+        browser = self.anonymous()
+        assert self.sign_in(browser, actor).status_code == 302
+        return browser
+
+    def book(self, key, hours, *, actor="a", room="r1", members=(), **fields):
+        """直接建立前置資料，不經過預約規則。"""
+        period = self.slot(*hours)
+        with self.app.app_context():
+            db.session.add(Booking(
+                id=key, room_id=room, requester_id=actor, start_time=period.start, end_time=period.end,
+                participants=[BookingParticipant(student_id=m) for m in members], **fields,
+            ))
+            db.session.commit()
+
+    def add(self, *records):
+        with self.app.app_context():
+            db.session.add_all(records)
+            db.session.commit()
+
+    def rows(self, model, **filters):
+        with self.app.app_context():
+            return [
+                {c.name: getattr(row, c.name) for c in model.__table__.columns}
+                for row in db.session.scalars(select(model).filter_by(**filters))
+            ]
+
+    def snapshot(self):
+        """登入紀錄以外的全部資料，用來確認被拒絕的操作沒有留下任何更新。"""
+        with self.app.app_context():
+            return {
+                table.name: sorted(map(repr, db.session.execute(select(table)).all()))
+                for table in db.metadata.sorted_tables if table.name != "user_sessions"
+            }
+
+
+@pytest.fixture
+def system(app, slot, monkeypatch):
+    # 館員端路由未注入時鐘，改由各服務模組取用與學生端相同的測試時間。
+    class ControlledDateTime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return app.config["CLOCK"].now().astimezone(tz)
+
+    for module in (lifecycle, notification_service, penalty_service, room_service):
+        monkeypatch.setattr(module, "datetime", ControlledDateTime)
+    app.config["MOCK_MAIL_FORCE_FAIL"] = False
+    plan = PlanSystem(app, slot)
+    plan.at(6)
+    with app.app_context():
+        password_hash = generate_password_hash(plan.password)
+        for key in ("d", "e"):
+            db.session.add(Student(
+                id=key, student_id=f"no-{key}", name=f"{key}同學", email=f"{key}@example.test", password_hash="",
+            ))
+        db.session.flush()
+        for student in db.session.scalars(select(Student)):
+            student.password_hash = password_hash
+        db.session.add(LibrarianAccount(id="lib", username="librarian", password_hash=password_hash))
+        for key in ("r1", "r2"):
+            db.session.add(VirtualDevice(id=f"dev-{key}", room_id=key, name="門禁"))
+        db.session.commit()
+    return plan

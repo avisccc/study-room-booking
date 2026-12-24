@@ -1,0 +1,331 @@
+"""test-plan.md 房間、預約、邀請與補算範圍的補充測試。預期結果以 SRS v1.1 為準。"""
+
+from datetime import timedelta
+
+import pytest
+
+from app.models import (
+    Booking, BookingInvitation, BookingStatus, InvitationStatus, NotificationRecord, PenaltyPointItem,
+    RoomOpenSchedule, StudyRoom, SuspensionRecord, WaitlistEntry,
+)
+
+BOOK = "/student/api/bookings"
+ROOMS = "/api/librarian/rooms"
+QUERY = "/api/librarian/bookings"
+DATA = {"room_id": "r1", "date": "2026-12-24", "start": 10, "end": 12}
+
+
+def free_rooms(browser, start, end, **filters):
+    """公開查詢 API 的房間與指定時段可否預約。"""
+    response = browser.get("/api/rooms", query_string={
+        "date": "2026-12-24", "start_hour": start, "end_hour": end, **filters,
+    })
+    assert response.status_code == 200
+    return {r["id"]: r["available"] for r in response.json["rooms"]}
+
+
+def student_search(browser, start, end, **filters):
+    response = browser.get("/student/rooms", query_string={
+        "date": "2026-12-24", "start": start, "end": end, **filters,
+    })
+    assert response.status_code == 200
+    return response.text
+
+
+def accept(system, actor):
+    browser = system.login(actor)
+    invitation, = browser.get("/student/api/invitations").json["invitations"]
+    return browser.post(f"/student/api/invitations/{invitation['pending_invitation_id']}/accept")
+
+
+# ==================== 6.1 房間與館員查詢 ====================
+
+
+def test_rm01_booked_adjacent_and_disabled_rooms(system):
+    """RM-01（FR-03）"""
+    student = system.login("a")
+    assert student.post(BOOK, DATA).status_code == 201
+    assert free_rooms(student, 10, 12) == {"r1": False, "r2": True, "r3": True}
+    assert free_rooms(student, 8, 10)["r1"] and free_rooms(student, 12, 14)["r1"]
+    assert "2 / 3 間空閒" in student_search(student, 10, 12)
+    assert "3 / 3 間空閒" in student_search(student, 12, 14)
+
+    assert system.login("lib").post(ROOMS + "/r3/deactivate").status_code == 200
+    assert "r3" not in free_rooms(student, 12, 14)
+    page = student_search(student, 12, 14)
+    assert "R103" not in page and "2 / 2 間空閒" in page
+    before = system.snapshot()
+    denied = student.post(BOOK, dict(DATA, room_id="r3"))
+    assert denied.status_code == 409 and "停用" in denied.json["error"]
+    assert system.snapshot() == before
+
+
+def test_rm02_combined_search_uses_every_condition(system):
+    """RM-02（FR-04）：r1 容量 4、r2 容量 6 有投影機與白板、r3 容量 8 只有螢幕。"""
+    student = system.login("a")
+    both = {"min_capacity": 6, "equipment": ["projector", "whiteboard"]}
+    assert free_rooms(student, 10, 12, **both) == {"r2": True}
+    assert set(free_rooms(student, 10, 12, min_capacity=5)) == {"r2", "r3"}
+    assert set(free_rooms(student, 10, 12, equipment="monitor")) == {"r1", "r3"}
+    assert free_rooms(student, 10, 12, min_capacity=7, equipment="projector") == {}
+    page = student_search(student, 10, 12, **both)
+    assert "R102" in page and "R101" not in page and "R103" not in page and "1 / 1 間空閒" in page
+
+    system.book("busy", (11, 13), actor="b", room="r2")
+    assert free_rooms(student, 10, 12, **both) == {"r2": False}
+    assert free_rooms(student, 10, 12, only_available=1, **both) == {}
+    assert "0 / 1 間空閒" in student_search(student, 10, 12, **both)
+    assert free_rooms(student, 21, 23, **both) == {"r2": False}  # 部分超出開放時間
+
+
+def test_rm03_create_update_and_protect_active_booking(system):
+    """RM-03（FR-05）"""
+    lib = system.login("lib")
+    created = lib.post(ROOMS, {"name": "新房", "capacity": 4, "equipment_tags": ["whiteboard"]})
+    assert created.status_code == 201
+    key = created.json["room"]["id"]
+    changed = lib.call("PATCH", f"{ROOMS}/{key}", {"name": "改名房", "capacity": 6, "equipment_tags": ["monitor"]})
+    assert changed.status_code == 200
+    room, = system.rows(StudyRoom, id=key)
+    assert (room["name"], room["capacity"], room["equipment_tags"]) == ("改名房", 6, ["monitor"])
+
+    system.book("active", (10, 12), members=["b"])
+    before = system.snapshot()
+    assert lib.post(ROOMS, {"name": "壞房", "capacity": 0}).status_code == 400
+    assert lib.call("PATCH", ROOMS + "/r1", {"capacity": 0}).status_code == 400
+    assert lib.call("PATCH", ROOMS + "/r1", {"capacity": 1}).status_code == 409
+    assert lib.post(ROOMS + "/r1/deactivate").status_code == 409
+    assert system.snapshot() == before
+    # 恰好等於預約總人數時仍容納得下。
+    assert lib.call("PATCH", ROOMS + "/r1", {"capacity": 2}).status_code == 200
+
+
+def test_rm04_schedule_change_updates_search_and_protects_booking(system):
+    """RM-04（FR-06）"""
+    lib, student = system.login("lib"), system.login("a")
+
+    def change(room, start, end):
+        return lib.call("PUT", f"{ROOMS}/{room}/schedules", {
+            "schedules": [{"day_of_week": 3, "open_hour": start, "close_hour": end}],
+        })
+
+    assert free_rooms(student, 8, 10)["r3"]
+    assert change("r3", 12, 24).status_code == 200
+    assert not free_rooms(student, 8, 10)["r3"] and free_rooms(student, 22, 24)["r3"]
+    assert "12:00–24:00" in student_search(student, 22, 24, min_capacity=8)
+    assert student.post(BOOK, dict(DATA, room_id="r3", start=8, end=10)).status_code == 409
+
+    system.book("active", (10, 12))
+    before = system.snapshot()
+    for hours in ((11, 22), (8, 11), (12, 22)):
+        assert change("r1", *hours).status_code == 409
+    assert system.snapshot() == before
+    rule, = system.rows(RoomOpenSchedule, room_id="r1")
+    assert (rule["open_hour"], rule["close_hour"]) == (8, 22)
+    assert change("r1", 10, 12).status_code == 200
+
+
+@pytest.fixture
+def librarian_query(system):
+    system.book("target", (10, 12), members=["d"])
+    system.book("afternoon", (14, 16), actor="b")
+    system.book("other-room", (10, 12), actor="c", room="r2")
+    system.book("other-day", (34, 36), actor="c")
+    return system
+
+
+def test_rm05_filters_by_date_room_and_hours_within_scope(librarian_query):
+    """RM-05（FR-07）：三種條件、預約者與狀態正確，範圍外不變。"""
+    system = librarian_query
+    lib = system.login("lib")
+
+    def query(**params):
+        response = lib.get(QUERY, query_string=params)
+        assert response.status_code == 200
+        return {b["id"]: b for b in response.json["bookings"]}
+
+    day = {"date": "2026-12-24"}
+    assert set(query(**day)) == {"target", "afternoon", "other-room"}
+    assert set(query(room_id="r1")) == {"target", "afternoon", "other-day"}
+    assert set(query(**day, start_hour=11, end_hour=14)) == {"target", "other-room"}
+    found = query(**day, room_id="r1", start_hour=10, end_hour=12)
+    assert set(found) == {"target"}
+    assert found["target"]["requester_student_id"] == "no-a" and found["target"]["status"] == "BOOKED"
+    page = lib.get("/librarian/bookings", query_string=dict(day, room_id="r1", start_hour=10, end_hour=12)).text
+    assert "no-a" in page and "BOOKED" in page and "no-b" not in page and "no-c" not in page
+
+    # 10:11 三筆同日預約中兩筆已逾時，只有查詢範圍內的那筆可被處理。
+    system.at(10, 11)
+    assert query(**day, room_id="r1")["target"]["status"] == "NO_SHOW"
+    assert {b["id"]: b["status"] for b in system.rows(Booking)} == {
+        "target": BookingStatus.NO_SHOW, "afternoon": BookingStatus.BOOKED,
+        "other-room": BookingStatus.BOOKED, "other-day": BookingStatus.BOOKED,
+    }
+    assert [p["student_id"] for p in system.rows(PenaltyPointItem)] == ["a"]
+
+
+@pytest.mark.parametrize("path", [QUERY, "/librarian/bookings"])
+def test_rm05_shows_who_the_participants_are(librarian_query, path):
+    """RM-05（FR-07）：館員可查看參與者，而不只是人數。"""
+    response = librarian_query.login("lib").get(path, query_string={"date": "2026-12-24", "room_id": "r1"})
+    assert response.status_code == 200
+    content = str(response.json) if response.is_json else response.text
+    assert "no-d" in content or "d同學" in content
+
+
+# ==================== 3、6.2 預約、邀請與候補 ====================
+
+
+def test_bk05_participation_does_not_use_count_or_hours(system):
+    """BK-05（FR-13、FR-14）：參與 10 筆且當日滿 8 小時，仍可用自己的額度。"""
+    for i in range(8):
+        system.book(f"d{i}", (24 * i + 34, 24 * i + 35), actor="b", members=["a"])
+    system.book("x", (8, 12), actor="c", room="r2", members=["a"])
+    system.book("y", (12, 16), actor="c", room="r2", members=["a"])
+    student = system.login("a")
+    assert student.post(BOOK, dict(DATA, start=10, end=14)).status_code == 201
+    assert student.post(BOOK, dict(DATA, start=14, end=18)).status_code == 201
+    before = system.snapshot()
+    denied = student.post(BOOK, dict(DATA, start=18, end=19))
+    assert denied.status_code == 409 and "8 小時" in denied.json["error"]
+    assert system.snapshot() == before
+
+
+def test_bk05_suspended_student_can_join_but_not_book(system):
+    """BK-05（FR-16）：真實停權紀錄，不使用資格替身。"""
+    now = system.at(6)
+    system.add(
+        *[PenaltyPointItem(student_id="c", occurred_at=now) for _ in range(3)],
+        SuspensionRecord(student_id="c", start_at=now, end_at=now + timedelta(days=7), reason="測試停權"),
+    )
+    suspended = system.login("c")
+    denied = suspended.post(BOOK, DATA)
+    assert denied.status_code == 409 and system.rows(Booking) == []
+    created = system.login("a").post(BOOK, dict(DATA, invitees=["no-c"]))
+    assert created.status_code == 201
+    assert accept(system, "c").json["status"] == "BOOKED"
+    record, = suspended.get("/student/api/records").json["records"]
+    assert record["status"] == "BOOKED" and "參與者" in record["roles"]
+
+
+@pytest.mark.parametrize("start, end, code", [
+    (10, 11, 201), (10, 14, 201), ("10:30", "11:30", 400), (10, "11:30", 400), (10, 15, 400),
+])
+def test_bk08_whole_hours_and_duration(system, start, end, code):
+    """BK-08（FR-12）"""
+    assert system.login("a").post(BOOK, dict(DATA, start=start, end=end)).status_code == code
+    assert len(system.rows(Booking)) == (code == 201)
+
+
+@pytest.mark.parametrize("start, end, reason", [
+    (10, 11, "開始時間須晚於現在"), (12, 13, "開始時間須晚於現在"),
+    (22, 24, "開放時間"), (21, 23, "開放時間"), (20, 22, None),
+])
+def test_bk09_future_and_fully_within_opening_hours(system, start, end, reason):
+    """BK-09（FR-17）：現在 12:00，開放 08:00–22:00。"""
+    system.at(12)
+    response = system.login("a").post(BOOK, dict(DATA, start=start, end=end))
+    if reason:
+        assert response.status_code == 409 and reason in response.json["error"]
+        assert system.rows(Booking) == []
+    else:
+        assert response.status_code == 201 and system.rows(Booking)[0]["status"] == BookingStatus.BOOKED
+
+
+def test_bk10_invalid_transitions_keep_status_time_and_reason(system):
+    """BK-10（FR-20）"""
+    student, lib = system.login("a"), system.login("lib")
+    cancelled = student.post(BOOK, DATA).json["id"]
+    cancelled_at = system.at(6, 30)
+    assert student.post(f"{BOOK}/{cancelled}/cancel").status_code == 200
+    used = student.post(BOOK, DATA).json["id"]
+    checked_at = system.at(10, 3)
+    assert lib.post(f"{QUERY}/{used}/check-in").status_code == 200
+    before = system.snapshot()
+
+    system.at(10, 6)
+    assert student.post(f"{BOOK}/{cancelled}/edit", dict(DATA, room_id="r2")).status_code == 409
+    assert student.post(f"{BOOK}/{cancelled}/cancel").status_code == 409
+    assert lib.post(f"{QUERY}/{cancelled}/check-in").status_code == 409
+    assert lib.post(f"{QUERY}/{used}/check-in").status_code == 409
+    assert student.post(f"{BOOK}/{used}/cancel").status_code == 409
+    assert system.snapshot() == before
+
+    records = {r["id"]: r for r in student.get("/student/api/records").json["records"]}
+    assert records[cancelled]["status"] == "CANCELLED" and records[used]["status"] == "CHECKED_IN"
+    assert records[cancelled]["reason"] and records[used]["reason"]
+    changed = {b["id"]: b["status_updated_at"] for b in system.rows(Booking)}
+    assert changed == {cancelled: cancelled_at.replace(tzinfo=None), used: checked_at.replace(tzinfo=None)}
+
+
+def test_inv04_capacity_checked_on_invite_and_on_final_acceptance(system):
+    """INV-04（FR-25）：r1 容量 4。"""
+    student = system.login("a")
+    before = system.snapshot()
+    too_many = student.post(BOOK, dict(DATA, invitees=["no-b", "no-c", "no-d", "no-e"]))
+    assert too_many.status_code == 409 and "容量" in too_many.json["error"]
+    assert system.snapshot() == before
+    created = student.post(BOOK, dict(DATA, invitees=["no-b", "no-c", "no-d"], agree_to_waitlist=True))
+    assert created.status_code == 201 and created.json["status"] == "PENDING_CONFIRMATION"
+
+    # 待確認申請不阻止館員縮小容量（FR-05）。
+    assert system.login("lib").call("PATCH", ROOMS + "/r1", {"capacity": 3}).status_code == 200
+    assert accept(system, "b").json["status"] == accept(system, "c").json["status"] == "PENDING_CONFIRMATION"
+    last = accept(system, "d")
+    assert last.json["status"] == "CANCELLED" and last.json["waitlisted"] is False
+    booking, = system.rows(Booking)
+    assert booking["status"] == BookingStatus.CANCELLED and "容量" in booking["status_reason"]
+    assert {i["status"] for i in system.rows(BookingInvitation)} == {InvitationStatus.ACCEPTED}
+    assert system.rows(WaitlistEntry) == []
+
+
+# ==================== 4 補算範圍 ====================
+
+
+def test_rec02_unrelated_pages_never_reconcile_or_remind(system):
+    """REC-02（FR-42、FR-48）：b、c 有逾時、待提醒、應恢復點數，與 a 及館員開啟的頁面無關。"""
+    system.book("overdue", (9, 11), actor="b")
+    system.book("starting", (11, 12), actor="c", room="r2")
+    system.book("ending", (9, 11), actor="c", room="r3", status=BookingStatus.CHECKED_IN)
+    now = system.at(10, 55)
+    waiting = system.slot(10, 11)
+    system.add(
+        PenaltyPointItem(student_id="b", occurred_at=now - timedelta(days=8)),
+        WaitlistEntry(room_id="r1", requester_id="c", start_time=waiting.start, end_time=waiting.end),
+    )
+    student, lib = system.login("a"), system.login("lib")
+    before = system.snapshot()
+    for browser, paths in [
+        (student, ["/rooms", "/devices", "/student/notifications", "/student/penalties", "/student/records",
+                   "/student/waitlist", "/student/invitations", "/student/bookings/new"]),
+        (lib, ["/rooms", "/devices", "/librarian/rooms", "/librarian/notifications", "/librarian/penalties"]),
+    ]:
+        for path in paths:
+            assert browser.get(path).status_code == 200, path
+            assert system.snapshot() == before, path
+
+    # 對照組：館員查 r2 只提醒該房預約，其他房間仍不處理。
+    assert lib.get(QUERY, query_string={"date": "2026-12-24", "room_id": "r2"}).status_code == 200
+    notice, = system.rows(NotificationRecord)
+    assert notice["notification_type"] == "START_REMINDER" and notice["recipient_id"] == "c"
+    assert {b["id"]: b["status"] for b in system.rows(Booking)} == {
+        "overdue": BookingStatus.BOOKED, "starting": BookingStatus.BOOKED, "ending": BookingStatus.CHECKED_IN,
+    }
+
+
+@pytest.mark.parametrize("path, params", [
+    ("/student/rooms", {"start": 11, "end": 12}),
+    ("/rooms", {"start_hour": 11, "end_hour": 12}),
+    ("/api/rooms", {"start_hour": 11, "end_hour": 12}),
+])
+def test_rec02_room_slot_search_releases_overdue_booking(system, path, params):
+    """REC-02（FR-19、FR-48）：查詢特定房間時段會先處理該範圍的逾時未到場，不殘留占用。"""
+    system.book("overdue", (10, 12), actor="b")
+    system.book("elsewhere", (14, 16), actor="c", room="r2")
+    system.at(10, 30)
+    student = system.login("a")
+    assert student.get(path, query_string={"date": "2026-12-24", **params}).status_code == 200
+    assert {b["id"]: b["status"] for b in system.rows(Booking)} == {
+        "overdue": BookingStatus.NO_SHOW, "elsewhere": BookingStatus.BOOKED,
+    }
+    assert free_rooms(student, 11, 12)["r1"]
