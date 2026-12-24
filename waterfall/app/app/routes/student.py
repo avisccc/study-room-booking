@@ -355,6 +355,7 @@ def booking_form(booking_id=None):
                 result = booking_service.create_booking(room_id, slot, actor, now=g.now, session=db.session())
         except booking_service.BookingError as exc:
             # 業務拒絕發生於命令寫入前，仍須提交相關補算及通知。
+            ids.extend(exc.enqueued_notification_ids)
             error = str(exc)
         else:
             ids.extend(result.enqueued_notification_ids)

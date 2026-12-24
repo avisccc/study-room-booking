@@ -7,7 +7,7 @@ from app.models import (
     Booking, BookingInvitation, BookingParticipant, BookingStatus, InvitationStatus,
     NotificationRecord, NotificationStatus, StudyRoom, WaitlistEntry, WaitlistStatus,
 )
-from app.services import booking_service, waitlist_service
+from app.services import booking_service, penalty_service, waitlist_service
 from app.services.booking_service import BookingError, cancel_booking, create_booking
 from app.services.invitation_service import (
     accept_invitation,
@@ -186,7 +186,9 @@ def test_last_acceptance_rechecks_rules_and_persists_failed_application(
         booking_dependencies.schedule.return_value = False, "未開放"
     if failure == "suspended":
         booking_dependencies.eligibility.side_effect = None
-        booking_dependencies.eligibility.return_value = False, "停權", None
+        booking_dependencies.eligibility.return_value = penalty_service.BookingEligibility(
+            eligible=False, current_points=3, active_suspension_end_at=now + timedelta(days=7)
+        )
     result = accept(session, booking, "c", period, now)
     session.commit()
     assert booking.status == BookingStatus.CANCELLED and "未成立" in booking.status_reason

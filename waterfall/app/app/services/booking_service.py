@@ -48,6 +48,7 @@ class BookingError(Exception):
     def __init__(self, message: str, availability: AvailabilityResult | None = None) -> None:
         super().__init__(message)
         self.availability = availability
+        self.enqueued_notification_ids = availability.enqueued_notification_ids if availability else ()
 
     @property
     def only_room_conflict(self) -> bool:
@@ -134,12 +135,13 @@ def _source_slot(source: Booking | WaitlistEntry, campus_tz: tzinfo, session: Se
 def _check(
     room: StudyRoom, slot: TimeSlot, requester_id: str, participants: Sequence[str],
     now: datetime, session: Session, *, exclude_booking_id: str | None = None,
-) -> None:
+) -> tuple[str, ...]:
     result = AvailabilityPolicy.check(
         room.id, slot, requester_id, participants, exclude_booking_id, now=now, session=session
     )
     if not result.available:
         raise BookingError("、".join(sorted(v.value for v in result.violations)), result)
+    return result.enqueued_notification_ids
 
 
 def _new_booking(
@@ -164,6 +166,7 @@ def _add_participants(booking: Booking, accepted_at: dict[str, datetime]) -> Non
 def _finish(
     booking: Booking, room: StudyRoom, slot: TimeSlot, participants: Sequence[str],
     kind: notification_service.NotificationType, session: Session,
+    *, prior_ids: tuple[str, ...] = (),
 ) -> BookingResult:
     session.flush()
     event_key = f"booking:{booking.id}:{kind}"
@@ -185,7 +188,7 @@ def _finish(
         if not result.deduplicated:
             enqueued.append(result.record)
     session.flush()
-    return BookingResult(booking, tuple(record.id for record in enqueued))
+    return BookingResult(booking, prior_ids + tuple(record.id for record in enqueued))
 
 
 def create_booking(
@@ -193,10 +196,10 @@ def create_booking(
 ) -> BookingResult:
     """FR-08：單人建立。requester_id 取自已驗證的學生身分。"""
     room = _lock_resources(room_id, requester_id, session)
-    _check(room, slot, requester_id, (), now, session)
+    ids = _check(room, slot, requester_id, (), now, session)
     booking = _new_booking(room, slot, requester_id, now, "預約成立")
     session.add(booking)
-    return _finish(booking, room, slot, (), "BOOKING_CONFIRMED", session)
+    return _finish(booking, room, slot, (), "BOOKING_CONFIRMED", session, prior_ids=ids)
 
 
 def modify_booking(
@@ -269,6 +272,7 @@ def cancel_booking(
             result = create_from_waitlist(waitlist_id, campus_tz=campus_tz, now=now, session=session)
         except BookingError as exc:
             # 僅業務拒絕可繼續下一筆；寫入或通知失敗由外層回滾。
+            notification_ids.extend(exc.enqueued_notification_ids)
             return str(exc)
         notification_ids.extend(result.enqueued_notification_ids)
         return None
@@ -304,7 +308,7 @@ def create_from_accepted_invitation(
     ):
         raise BookingError("參與名單與已接受邀請不符")
     slot = _source_slot(booking, campus_tz, session)
-    _check(room, slot, booking.requester_id, participant_ids, now, session)
+    ids = _check(room, slot, booking.requester_id, participant_ids, now, session)
     changed = session.execute(
         update(Booking)
         .where(Booking.id == booking_id, Booking.status == BookingStatus.PENDING_CONFIRMATION)
@@ -316,7 +320,7 @@ def create_from_accepted_invitation(
     if changed.rowcount != 1:
         raise BookingError("申請已結案")
     _add_participants(booking, accepted)
-    return _finish(booking, room, slot, participant_ids, "BOOKING_CONFIRMED", session)
+    return _finish(booking, room, slot, participant_ids, "BOOKING_CONFIRMED", session, prior_ids=ids)
 
 
 def create_from_waitlist(
@@ -330,7 +334,7 @@ def create_from_waitlist(
         .order_by(WaitlistParticipant.id).with_for_update()
     ).all()
     slot = _source_slot(entry, campus_tz, session)
-    _check(room, slot, entry.requester_id, members, now, session)
+    ids = _check(room, slot, entry.requester_id, members, now, session)
     changed = session.execute(
         update(WaitlistEntry)
         .where(WaitlistEntry.id == waitlist_id, WaitlistEntry.status == WaitlistStatus.WAITING)
@@ -341,4 +345,4 @@ def create_from_waitlist(
     booking = _new_booking(room, slot, entry.requester_id, now, "候補遞補成功，預約成立")
     _add_participants(booking, {member: now for member in members})
     session.add(booking)
-    return _finish(booking, room, slot, members, "WAITLIST_PROMOTED", session)
+    return _finish(booking, room, slot, members, "WAITLIST_PROMOTED", session, prior_ids=ids)

@@ -117,7 +117,7 @@ def create_pending_booking(
         "申請待確認，請於開始前在系統回覆。"
     )
     ids = _notify(booking, members, "sent", "INVITATION_SENT", content, session)
-    return InvitationResult(booking, ids)
+    return InvitationResult(booking, check.enqueued_notification_ids + ids)
 
 
 def _locked_invitations(booking_id: str, session: Session) -> Sequence[BookingInvitation]:
@@ -133,6 +133,7 @@ def _locked_invitations(booking_id: str, session: Session) -> Sequence[BookingIn
 def _cancel(
     booking: Booking, invitations: Sequence[BookingInvitation], reason: str, event: str,
     now: datetime, session: Session, *, joined: waitlist_service.WaitlistResult | None = None,
+    prior_ids: tuple[str, ...] = (),
 ) -> InvitationResult:
     """只結束未回覆邀請。轉候補已由 A03 通知，不再發取消通知。"""
     changed = session.execute(
@@ -159,14 +160,14 @@ def _cancel(
         if closed.rowcount != len(pending):
             raise RuntimeError("部分邀請狀態已變更，無法結案")
     if joined is not None:
-        return InvitationResult(booking, joined.enqueued_notification_ids, joined.entry)
+        return InvitationResult(booking, prior_ids + joined.enqueued_notification_ids, joined.entry)
     # C 尚無 INVITATION_EXPIRED，依取消事件通知，另以 event 區分結案原因。
     kind: notification_service.NotificationType = (
         "INVITATION_REJECTED" if event == "rejected" else "BOOKING_CANCELLED"
     )
     recipients = [booking.requester_id, *(i.invitee_id for i in invitations)]
     ids = _notify(booking, recipients, event, kind, f"{booking.room.name}：{reason}，不可再回覆。", session)
-    return InvitationResult(booking, ids, expired=event == "expired")
+    return InvitationResult(booking, prior_ids + ids, expired=event == "expired")
 
 
 def _expire(
@@ -238,6 +239,8 @@ def _finalize(
     except BookingError as exc:
         if exc.availability is None:
             raise RuntimeError("全員接受後申請狀態不一致") from exc
+        # 轉候補會再次檢查資格，第一次補算的通知不會再入列。
+        prior_ids = exc.enqueued_notification_ids
         reason = f"預約未成立，申請已取消：{exc}"
         if exc.only_room_conflict and booking.agree_to_waitlist:
             try:
@@ -247,13 +250,14 @@ def _finalize(
                     application_id=booking.id, now=now, session=session,
                 )
             except waitlist_service.WaitlistError as error:
+                prior_ids += error.enqueued_notification_ids
                 reason = f"無法轉入候補，申請已取消：{error}"
             else:
                 return _cancel(
                     booking, invitations, "房間時段衝突，原申請已取消並轉入候補",
-                    "waitlisted", now, session, joined=joined,
+                    "waitlisted", now, session, joined=joined, prior_ids=prior_ids,
                 )
-        return _cancel(booking, invitations, reason, "failed", now, session)
+        return _cancel(booking, invitations, reason, "failed", now, session, prior_ids=prior_ids)
     return InvitationResult(result.booking, result.enqueued_notification_ids)
 
 

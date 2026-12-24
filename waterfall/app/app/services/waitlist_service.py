@@ -29,6 +29,10 @@ from app.services.time_slot import TimeSlot
 class WaitlistError(Exception):
     """候補申請或退出的業務拒絕。"""
 
+    def __init__(self, message: str, *, notification_ids: tuple[str, ...] = ()) -> None:
+        super().__init__(message)
+        self.enqueued_notification_ids = notification_ids
+
 
 @dataclass(frozen=True)
 class WaitlistResult:
@@ -117,10 +121,10 @@ def join_waitlist(
         application_id, room_id, slot, requester_id, session
     )
     result = AvailabilityPolicy.check(room_id, slot, requester_id, members, now=now, session=session)
+    ids = result.enqueued_notification_ids
     if not result.only_room_conflict:
-        if result.available:
-            raise WaitlistError("時段未與有效預約重疊")
-        raise WaitlistError("、".join(sorted(v.value for v in result.violations)))
+        reason = "時段未與有效預約重疊" if result.available else "、".join(sorted(v.value for v in result.violations))
+        raise WaitlistError(reason, notification_ids=ids)
     duplicate = session.scalar(select(WaitlistEntry.id).where(
         WaitlistEntry.room_id == room_id,
         WaitlistEntry.requester_id == requester_id,
@@ -129,7 +133,7 @@ def join_waitlist(
         WaitlistEntry.status == WaitlistStatus.WAITING,
     ).limit(1))
     if duplicate is not None:
-        raise WaitlistError("已加入同房間、相同時段的候補")
+        raise WaitlistError("已加入同房間、相同時段的候補", notification_ids=ids)
     entry = WaitlistEntry(
         room_id=room_id, requester_id=requester_id, start_time=slot.start, end_time=slot.end,
         status=WaitlistStatus.WAITING, created_at=now, status_changed_at=now, updated_at=now,
@@ -138,9 +142,8 @@ def join_waitlist(
     session.add(entry)
     session.flush()
     # SRS §5.6 只有全員同意後轉候補才有加入通知。
-    if not members:
-        return WaitlistResult(entry)
-    ids = _notify(entry, "WAITLIST_JOINED", f"{room.name} 尚未預約成功，已轉為多人候補", session)
+    if members:
+        ids += _notify(entry, "WAITLIST_JOINED", f"{room.name} 尚未預約成功，已轉為多人候補", session)
     return WaitlistResult(entry, ids)
 
 
