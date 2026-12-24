@@ -266,6 +266,136 @@ def reschedule_my_reservation():
     return redirect(url_for("my_reservations"))
 
 
+
+@app.get("/admin/analytics")
+@require_role("admin")
+def admin_analytics():
+    import csv
+    import io
+    from flask import Response
+    from analytics import build_report, history_start
+
+    init_schedule(DB_PATH)
+
+    now = local_now()
+    today = now.date()
+
+    period = request.args.get("period", "30")
+    start_day = today - timedelta(days=29)
+    end_day = today
+
+    try:
+        if period == "all":
+            start_day = history_start(DB_PATH, today)
+
+        elif period == "custom":
+            start_day = date.fromisoformat(
+                request.args.get("start", "")
+            )
+            end_day = date.fromisoformat(
+                request.args.get("end", "")
+            )
+
+        elif period in ("7", "30", "90", "365"):
+            start_day = today - timedelta(
+                days=int(period) - 1
+            )
+
+        else:
+            raise ValueError("無效的統計期間。")
+
+        report = build_report(
+            DB_PATH, start_day, end_day, now
+        )
+
+    except ValueError as error:
+        return render_template(
+            "analytics.html",
+            report=None,
+            error=str(error),
+            period=period,
+            start=request.args.get("start", ""),
+            end=request.args.get("end", ""),
+            today=today.isoformat()
+        ), 400
+
+    if request.args.get("download") == "csv":
+        output = io.StringIO()
+        writer = csv.writer(output)
+
+        def safe_cell(value):
+            if isinstance(value, str) and value.lstrip().startswith(
+                ("=", "+", "-", "@", "\t", "\r")
+            ):
+                return "'" + value
+            return value
+
+        def write(row):
+            writer.writerow([safe_cell(value) for value in row])
+
+        write(["統計區間", report["start_date"], report["end_date"]])
+        write(["類別", "名稱", "數值", "單位"])
+
+        for key, value in report["summary"].items():
+            write(["摘要", key, value, ""])
+
+        for room in report["rooms"]:
+            write(["討論室", room["room"], room["usage_hours"], "小時"])
+            write(["房間預約", room["room"], room["bookings"], "筆"])
+            write(["房間設備", room["room"], room["device_hours"], "小時"])
+
+        for device in report["devices"]:
+            write(["設備", device["label"], device["hours"], "小時"])
+
+        for item in report["trend"]:
+            write(["使用趨勢", item["date"], item["hours"], "小時"])
+
+        for hour, value in enumerate(report["hourly"]):
+            write(["時段", f"{hour:02d}:00", value, "小時"])
+
+        weekdays = ["一", "二", "三", "四", "五", "六", "日"]
+
+        for day, values in enumerate(report["heatmap"]):
+            for hour, value in enumerate(values):
+                write([
+                    "熱力圖",
+                    f"週{weekdays[day]} {hour:02d}:00",
+                    value,
+                    "房間小時"
+                ])
+
+        for day, values in enumerate(report["average_heatmap"]):
+            for hour, value in enumerate(values):
+                samples = report["heatmap_counts"][day][hour]
+                write([
+                    "平均需求",
+                    f"週{weekdays[day]} {hour:02d}:00",
+                    value if samples else "",
+                    "平均房間數"
+                ])
+
+        name = f"analytics-{start_day}-{end_day}.csv"
+
+        return Response(
+            "\ufeff" + output.getvalue(),
+            content_type="text/csv; charset=utf-8",
+            headers={
+                "Content-Disposition": f'attachment; filename="{name}"'
+            }
+        )
+
+    return render_template(
+        "analytics.html",
+        report=report,
+        demo_mode=os.getenv("ANALYTICS_DEMO") == "1",
+        error=None,
+        period=period,
+        start=start_day.isoformat(),
+        end=end_day.isoformat(),
+        today=today.isoformat()
+    )
+
+
 @app.route("/admin")
 @require_role("admin")
 def admin_page():

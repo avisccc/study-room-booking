@@ -120,7 +120,7 @@
 <div class="top">
 {% include "_brand.html" %}
 <nav aria-label="館員選單">
-{% for endpoint, label in [('admin_page','館員首頁'),('admin_rooms','討論室'),('admin_reservations','預約查詢'),('admin_points','違規點數')] %}
+{% for endpoint, label in [('admin_page','館員首頁'),('admin_rooms','討論室'),('admin_reservations','預約查詢'),('admin_points','違規點數'),('admin_analytics','數據分析')] %}
 <a href="{{ url_for(endpoint) }}"{% if request.endpoint == endpoint or (endpoint == 'admin_page' and request.endpoint == 'dashboard') %} aria-current="page"{% endif %}>{{ label }}</a>
 {% endfor %}
 {% include "_mail_bell.html" %}
