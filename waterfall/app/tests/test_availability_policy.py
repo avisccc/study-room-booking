@@ -59,10 +59,9 @@ def schedule(monkeypatch):
 def eligibility(monkeypatch):
     def check(student_db_id, *, now, session):
         suspended = student_db_id == "b"
-        status = penalty_service.StudentPenaltyStatus(
-            student_db_id, 3 if suspended else 0, suspended, None, 0
+        return penalty_service.BookingEligibility(
+            eligible=not suspended, current_points=3 if suspended else 0, active_suspension_end_at=None
         )
-        return not suspended, "停權" if suspended else None, status
 
     mock = create_autospec(penalty_service.check_student_booking_eligibility, side_effect=check)
     monkeypatch.setattr(penalty_service, "check_student_booking_eligibility", mock)

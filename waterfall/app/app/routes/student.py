@@ -458,6 +458,7 @@ def booking_form(booking_id=None):
                 result = booking_service.create_booking(room_id, slot, actor, now=g.now, session=db.session())
         except booking_service.BookingError as exc:
             # 業務拒絕發生於命令寫入前，仍須提交相關補算及通知。
+            ids.extend(exc.enqueued_notification_ids)
             error = str(exc)
             can_waitlist = booking is None and not invitees and exc.only_room_conflict
         else:
@@ -542,6 +543,7 @@ def join_waitlist():
     with student_operation(scope) as ids:
         if preview:
             check = AvailabilityPolicy.check(room_id, slot, actor, now=g.now, session=db.session())
+            ids.extend(check.enqueued_notification_ids)
             if not check.only_room_conflict:
                 if check.available:
                     return _error("此時段已空出，請重新查詢並直接預約。", 409)
@@ -557,6 +559,7 @@ def join_waitlist():
                 room_id, slot, actor, agree_to_waitlist=True, now=g.now, session=db.session()
             )
         except waitlist_service.WaitlistError as exc:
+            ids.extend(exc.enqueued_notification_ids)
             return _error(str(exc), 409)
         ids.extend(result.enqueued_notification_ids)
         key, status = result.entry.id, result.entry.status

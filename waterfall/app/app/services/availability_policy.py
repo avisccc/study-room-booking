@@ -32,6 +32,8 @@ class Violation(str, Enum):
 @dataclass(frozen=True)
 class AvailabilityResult:
     violations: frozenset[Violation]
+    # 資格補算可能建立通知，即使本次預約被拒絕也要交給外層交易。
+    enqueued_notification_ids: tuple[str, ...] = ()
 
     @property
     def available(self) -> bool:
@@ -157,12 +159,14 @@ class AvailabilityPolicy:
             ):
                 issues.add(Violation.INVALID_PARTICIPANTS)
 
+        notification_ids = ()
         if exclude_booking_id is None:
             # FR-16 僅限制新成立／遞補的預約者，參與者與既有預約修改不適用。
-            eligible, _, _ = penalty_service.check_student_booking_eligibility(
+            eligibility = penalty_service.check_student_booking_eligibility(
                 requester_id, now=now, session=session
             )
-            if not eligible:
+            notification_ids = tuple(eligibility.enqueued_notification_ids)
+            if not eligibility.eligible:
                 issues.add(Violation.REQUESTER_INELIGIBLE)
         else:
             earliest = now + timedelta(hours=3)
@@ -180,4 +184,4 @@ class AvailabilityPolicy:
 
         # FR-23：即使房間衝突也要檢查其餘限制，才能分辨是否僅房間衝突。
         issues.update(_quota_violations(requester_id, slot, active, session))
-        return AvailabilityResult(frozenset(issues))
+        return AvailabilityResult(frozenset(issues), notification_ids)

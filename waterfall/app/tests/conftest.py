@@ -69,10 +69,9 @@ def booking_dependencies(monkeypatch):
 
     def eligibility(student_db_id, *, now, session):
         suspended = student_db_id == "c"
-        status = penalty_service.StudentPenaltyStatus(
-            student_db_id, 3 if suspended else 0, suspended, None, 0
+        return penalty_service.BookingEligibility(
+            eligible=not suspended, current_points=3 if suspended else 0, active_suspension_end_at=None
         )
-        return not suspended, "停權" if suspended else None, status
 
     def enqueue(payload, *, session):
         record = session.scalar(select(NotificationRecord).where(
