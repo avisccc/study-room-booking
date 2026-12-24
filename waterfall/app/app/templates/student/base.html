@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}學生入口{% endblock %}｜討論室預約系統</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='student/student.css') }}">
+</head>
+<body>
+{% macro icon(name) -%}
+  <svg class="icon" aria-hidden="true" viewBox="0 0 24 24">
+    {% if name == 'book' %}
+      <path d="M2 5q5-2 10 1 5-3 10-1v14q-5-2-10 1-5-3-10-1zM12 6v14"/>
+    {% elif name == 'person' %}
+      <circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>
+    {% elif name == 'clock' %}
+      <circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>
+    {% elif name == 'search' %}
+      <circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/>
+    {% elif name == 'check' %}
+      <path d="m5 12 5 5L20 7"/>
+    {% endif %}
+  </svg>
+{%- endmacro %}
+{% macro csrf_field() -%}
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+{%- endmacro %}
+<header>
+  <div class="wrap bar">
+    <a class="brand" href="{{ url_for('student.rooms') }}">
+      <span class="mark">{{ icon('book') }}</span>討論室預約系統
+    </a>
+    {% if g.student %}
+      <nav aria-label="學生功能">
+        <a href="{{ url_for('student.rooms') }}" aria-current="page">查詢討論室</a>
+      </nav>
+      <div class="student">{{ icon('person') }}{{ g.student.student_name or g.student.student_id or '學生' }}</div>
+    {% endif %}
+  </div>
+</header>
+<main class="wrap">
+  {% block content %}
+    <h1>學生入口</h1>
+    <p class="error" role="alert">{{ error }}</p>
+    {% if login_url %}<a href="{{ login_url }}">前往登入</a>{% endif %}
+  {% endblock %}
+</main>
+</body>
+</html>
