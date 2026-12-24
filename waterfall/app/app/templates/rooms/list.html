@@ -1,5 +1,8 @@
 {% extends "base.html" %}
 {% block title %}討論室查詢｜討論室預約系統{% endblock %}
+<p style="margin: 0.25rem 0 0.85rem; font-size: 0.88rem; color: #475569;">
+  註：本頁僅顯示房間於該時段是否空閒；實際建立預約仍須符合整點且單次 1～4 小時等規則（FR-12）。
+</p>
 {% block content %}
 <div class="card">
   <h1 style="margin-top: 0; font-size: 1.3rem;">討論室與可用時段查詢</h1>
@@ -32,7 +35,7 @@
     <div style="margin-top: 0.85rem; display: flex; align-items: center; gap: 1rem;">
       <label style="display: inline-flex; align-items: center; gap: 0.35rem; margin: 0;">
         <input style="width: auto;" type="checkbox" name="only_available" value="1" {% if request.args.get('only_available') %}checked{% endif %}>
-        僅顯示可預約
+        僅顯示空閒
       </label>
       <button type="submit">查詢</button>
     </div>
@@ -44,9 +47,9 @@
     <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.5rem;">
       <strong>{{ room.name }}（{{ room.capacity }} 人）</strong>
       {% if room.available is sameas true %}
-        <span class="badge ok">該時段可預約</span>
+        <span class="badge ok">該時段空閒</span>
       {% elif room.available is sameas false %}
-        <span class="badge off">該時段不可預約</span>
+        <span class="badge off">該時段無空閒</span>
       {% endif %}
     </div>
     <div style="margin: 0.5rem 0;">

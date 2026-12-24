@@ -45,12 +45,19 @@ def _identity_to_dict(identity: SessionIdentity) -> dict[str, Any]:
     }
 
 
+def _post_login_target(identity: SessionIdentity) -> str:
+    if identity.role == "LIBRARIAN":
+        return url_for("rooms.manage_rooms_page")
+    if "student.rooms" in current_app.view_functions:
+        return url_for("student.rooms")
+    return url_for("rooms.list_rooms_page")
+
+
 @auth_bp.get("/login")
 def login_page() -> Any:
     identity: SessionIdentity | None = getattr(g, "current_user", None)
     if identity is not None:
-        target = "rooms.manage_rooms_page" if identity.role == "LIBRARIAN" else "rooms.list_rooms_page"
-        return redirect(url_for(target))
+        return redirect(_post_login_target(identity))
     return render_template("auth/login.html", error=None, selected_role="STUDENT", account="")
 
 
@@ -93,9 +100,8 @@ def login_submit() -> Any:
     if _wants_json():
         resp = jsonify({"user": _identity_to_dict(identity)})
     else:
-        target = "rooms.manage_rooms_page" if identity.role == "LIBRARIAN" else "rooms.list_rooms_page"
         flash("登入成功。", "success")
-        resp = redirect(url_for(target))
+        resp = redirect(_post_login_target(identity))
 
     resp.set_cookie(
         cookie_name,

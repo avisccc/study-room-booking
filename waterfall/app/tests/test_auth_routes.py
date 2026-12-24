@@ -92,3 +92,48 @@ def test_login_logout_revoke_and_role_guard(client_ctx) -> None:
     out_resp = client_ctx.post("/logout", data={"csrf_token": logout_csrf}, follow_redirects=False)
     assert out_resp.status_code == 302
     assert client_ctx.get("/api/auth/me").status_code == 401
+
+def test_production_requires_secret_key(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("VERCEL", "1")
+    monkeypatch.setenv("SECRET_KEY", "")
+    with pytest.raises(RuntimeError, match="SECRET_KEY"):
+        create_app({"TESTING": False})
+
+    monkeypatch.setenv("SECRET_KEY", "dev-only-change-me")
+    with pytest.raises(RuntimeError, match="SECRET_KEY"):
+        create_app({"TESTING": False})
+
+
+def test_student_login_redirect_prefers_student_rooms_when_registered() -> None:
+    app = create_app(
+        {
+            "TESTING": True,
+            "SQLALCHEMY_DATABASE_URI": "sqlite:///:memory:",
+            "WTF_CSRF_ENABLED": False,
+            "SECRET_KEY": "redirect-test-secret",
+        }
+    )
+
+    @app.get("/student/rooms", endpoint="student.rooms")
+    def _dummy_student_rooms() -> str:
+        return "student rooms"
+
+    with app.app_context():
+        db.create_all()
+        db.session.add(
+            Student(
+                student_id="B11300001",
+                email="b1@example.edu.tw",
+                name="測試生",
+                password_hash=generate_password_hash("stu-pass"),
+            )
+        )
+        db.session.commit()
+        client = app.test_client()
+        resp = client.post(
+            "/login",
+            data={"role": "STUDENT", "account": "B11300001", "password": "stu-pass"},
+            follow_redirects=False,
+        )
+        assert resp.status_code == 302
+        assert resp.headers["Location"].endswith("/student/rooms")

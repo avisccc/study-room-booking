@@ -5,7 +5,8 @@ from typing import Any
 from dotenv import load_dotenv
 from flask import Flask, g, jsonify, render_template, request
 from flask_wtf.csrf import CSRFError
-
+import os
+from app.config import validate_runtime_config
 from app.extensions import csrf, db, migrate
 from app.services.auth_service import get_current_session
 
@@ -15,10 +16,13 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
 
     app = Flask(__name__)
     app.config.from_object("app.config.Config")
+    if "SECRET_KEY" in os.environ:
+        app.config["SECRET_KEY"] = os.environ["SECRET_KEY"]
 
     if test_config:
         app.config.update(test_config)
 
+    validate_runtime_config(app.config)
     db.init_app(app)
     migrate.init_app(app, db)
     csrf.init_app(app)
