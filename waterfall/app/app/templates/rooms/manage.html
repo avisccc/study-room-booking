@@ -1,0 +1,82 @@
+{% extends "base.html" %}
+{% block title %}館員房間管理｜討論室預約系統{% endblock %}
+{% block content %}
+<div class="card">
+  <h1 style="margin-top: 0; font-size: 1.3rem;">新增討論室</h1>
+  <form method="post" action="{{ url_for('rooms.create_room_form') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <div class="grid">
+      <div>
+        <label for="new_name">名稱</label>
+        <input id="new_name" name="name" type="text" required>
+      </div>
+      <div>
+        <label for="new_capacity">容量（正整數）</label>
+        <input id="new_capacity" name="capacity" type="number" min="1" required>
+      </div>
+      <div>
+        <label for="new_tags">設備標籤（逗號分隔）</label>
+        <input id="new_tags" name="equipment_tags" type="text" placeholder="whiteboard, monitor">
+      </div>
+    </div>
+    <button type="submit" style="margin-top: 0.75rem;">新增</button>
+  </form>
+</div>
+
+{% for room in rooms %}
+  <div class="card">
+    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.75rem;">
+      <strong>{{ room.name }}（{{ room.capacity }} 人）</strong>
+      {% if room.is_active %}
+        <span class="badge ok">啟用中</span>
+      {% else %}
+        <span class="badge off">已停用</span>
+      {% endif %}
+    </div>
+    <form method="post" action="{{ url_for('rooms.update_room_form', room_id=room.id) }}" style="margin-bottom: 0.75rem;">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <div class="grid">
+        <div>
+          <label>名稱</label>
+          <input name="name" type="text" value="{{ room.name }}" required>
+        </div>
+        <div>
+          <label>容量</label>
+          <input name="capacity" type="number" min="1" value="{{ room.capacity }}" required>
+        </div>
+        <div>
+          <label>設備標籤</label>
+          <input name="equipment_tags" type="text" value="{{ room.equipment_tags | join(', ') }}">
+        </div>
+      </div>
+      <button type="submit" style="margin-top: 0.5rem;">儲存基本資訊</button>
+    </form>
+
+    <form method="post" action="{{ url_for('rooms.update_schedule_form', room_id=room.id) }}" style="margin-bottom: 0.75rem;">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <div class="grid">
+        <div>
+          <label>特定日期（留空則套用每週）</label>
+          <input name="specific_date" type="date">
+        </div>
+        <div>
+          <label>開放整點（0–23）</label>
+          <input name="open_hour" type="number" min="0" max="23" value="8" required>
+        </div>
+        <div>
+          <label>關閉整點（1–24）</label>
+          <input name="close_hour" type="number" min="1" max="24" value="22" required>
+        </div>
+      </div>
+      <button type="submit" class="secondary" style="margin-top: 0.5rem;">更新開放時間</button>
+    </form>
+
+    {% if room.is_active %}
+      <form method="post" action="{{ url_for('rooms.deactivate_room_form', room_id=room.id) }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button type="submit" class="danger">停用討論室</button>
+      </form>
+    {% endif %}
+  </div>
+{% endfor %}
+{% endblock %}

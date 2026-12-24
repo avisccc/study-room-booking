@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% block title %}登入｜討論室預約系統{% endblock %}
+{% block content %}
+<div class="card" style="max-width: 420px; margin: 2rem auto;">
+  <h1 style="margin-top: 0; font-size: 1.4rem;">系統登入</h1>
+  {% if error %}
+    <div class="flash error">{{ error }}</div>
+  {% endif %}
+  <form method="post" action="{{ url_for('auth.login_submit') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <div style="margin-bottom: 0.85rem;">
+      <label for="role">登入身分</label>
+      <select id="role" name="role">
+        <option value="STUDENT" {% if selected_role == 'STUDENT' %}selected{% endif %}>學生（學號）</option>
+        <option value="LIBRARIAN" {% if selected_role == 'LIBRARIAN' %}selected{% endif %}>館員（共用帳號）</option>
+      </select>
+    </div>
+    <div style="margin-bottom: 0.85rem;">
+      <label for="account">學號／館員帳號</label>
+      <input id="account" name="account" type="text" value="{{ account }}" required autocomplete="username">
+    </div>
+    <div style="margin-bottom: 1rem;">
+      <label for="password">密碼</label>
+      <input id="password" name="password" type="password" required autocomplete="current-password">
+    </div>
+    <button type="submit" style="width: 100%;">登入</button>
+  </form>
+</div>
+{% endblock %}
