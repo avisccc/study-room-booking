@@ -15,9 +15,10 @@ from sqlalchemy.orm import Session
 from sqlalchemy.schema import CreateSchema, DropSchema
 
 from app.extensions import db
-from app.models import Booking, BookingStatus, NotificationRecord
+from app.models import Booking, BookingStatus, NotificationRecord, WaitlistEntry, WaitlistStatus
 from app.services.availability_policy import Violation
-from app.services.booking_service import BookingError, create_booking
+from app.services.booking_service import BookingError, cancel_booking, create_booking
+from app.services.waitlist_service import WaitlistError, join_waitlist
 
 
 @pytest.fixture
@@ -97,3 +98,50 @@ def test_two_requests_compete_for_one_remaining_booking(
         notice = session.scalars(select(NotificationRecord)).one()
         assert notice.recipient_id == winner.requester_id
         assert winner.id in notice.business_event_key
+
+
+@pytest.mark.parametrize("operation", ["join", "cancel"])
+def test_concurrent_waitlist_requests_only_one_wins(
+    postgres, booking_dependencies, now, slot, operation
+):
+    period = slot(10, 12)
+    with Session(postgres) as session, session.begin():
+        booking_id = create_booking("r1", period, "a", now=now, session=session).booking.id
+        if operation == "cancel":
+            join_waitlist("r1", period, "b", agree_to_waitlist=True, now=now, session=session)
+    ready = Barrier(2, timeout=30)
+
+    def attempt():
+        with Session(postgres) as session, session.begin():
+            session.execute(text("SET LOCAL lock_timeout = '10s'"))
+            pid = session.scalar(select(func.pg_backend_pid()))
+            ready.wait()
+            if operation == "join":
+                try:
+                    join_waitlist("r1", period, "b", agree_to_waitlist=True, now=now, session=session)
+                except WaitlistError as exc:
+                    assert "已加入" in str(exc)
+                    return pid, False
+            else:
+                try:
+                    cancel_booking(booking_id, "a", campus_tz=period.campus_tz, now=now, session=session)
+                except BookingError:
+                    return pid, False
+            return pid, True
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        futures = [pool.submit(attempt) for _ in range(2)]
+        results = [future.result() for future in futures]
+    assert len({pid for pid, _ in results}) == 2
+    assert sum(success for _, success in results) == 1
+    with Session(postgres) as session:
+        entry = session.scalars(select(WaitlistEntry)).one()
+        active = session.scalars(select(Booking).where(Booking.status == BookingStatus.BOOKED)).one()
+        kinds = session.scalars(select(NotificationRecord.notification_type)).all()
+        if operation == "join":
+            assert entry.status == WaitlistStatus.WAITING and active.id == booking_id
+            assert kinds == ["BOOKING_CONFIRMED"]
+        else:
+            assert entry.status == WaitlistStatus.PROMOTED and active.requester_id == "b"
+            assert session.get(Booking, booking_id).status == BookingStatus.CANCELLED
+            assert sorted(kinds) == ["BOOKING_CANCELLED", "BOOKING_CONFIRMED", "WAITLIST_PROMOTED"]

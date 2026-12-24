@@ -7,11 +7,11 @@ BookingError 是寫入前的業務拒絕，外層可保留已完成的補算或�
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime, tzinfo
+from datetime import datetime, timedelta, tzinfo
 from typing import Sequence, TypeVar
 from uuid import uuid4
 
-from sqlalchemy import select, update
+from sqlalchemy import or_, select, update
 from sqlalchemy.orm import Session
 
 from app.models import (
@@ -26,7 +26,7 @@ from app.models import (
     WaitlistParticipant,
     WaitlistStatus,
 )
-from app.services import notification_service
+from app.services import notification_service, waitlist_service
 from app.services.availability_policy import (
     AvailabilityPolicy,
     AvailabilityResult,
@@ -55,7 +55,8 @@ class BookingError(Exception):
 
 
 def _lock_resources(
-    room_id: str, requester_id: str, session: Session, *, original_room_id: str | None = None
+    room_id: str, requester_id: str, session: Session, *,
+    original_room_id: str | None = None, include_waitlist: bool = False,
 ) -> StudyRoom:
     # 所有入口固定先依 ID 鎖房，再鎖預約者。鎖後刷新 Session 中的舊資料。
     room_ids = {room_id}
@@ -70,13 +71,21 @@ def _lock_resources(
     ).all()
     if len(rooms) != len(room_ids):
         raise BookingError("找不到討論室", AvailabilityResult(frozenset({Violation.ROOM_UNAVAILABLE})))
-    student = session.scalar(
+    students = Student.id == requester_id
+    if include_waitlist:
+        # 跨房同時取消可能涉及相同學生，先按一致順序取得整批預約者鎖。
+        waiting = select(WaitlistEntry.requester_id).where(
+            WaitlistEntry.room_id == room_id, WaitlistEntry.status == WaitlistStatus.WAITING
+        )
+        students = or_(students, Student.id.in_(waiting))
+    locked = session.scalars(
         select(Student)
-        .where(Student.id == requester_id)
+        .where(students)
+        .order_by(Student.id)
         .with_for_update()
         .execution_options(populate_existing=True)
-    )
-    if student is None:
+    ).all()
+    if not any(student.id == requester_id for student in locked):
         raise BookingError("找不到預約者")
     return next(room for room in rooms if room.id == room_id)
 
@@ -89,6 +98,7 @@ def _lock_source(
     *,
     actor_id: str | None = None,
     new_room_id: str | None = None,
+    include_waitlist: bool = False,
 ) -> tuple[_Source, StudyRoom]:
     # 初查只取得鎖定範圍。等待期間若原單已跨房或結案，不得沿用舊範圍寫入。
     filters = [model.id == source_id, model.status == expected]
@@ -99,7 +109,7 @@ def _lock_source(
         raise BookingError("找不到可操作的紀錄")
     room = _lock_resources(
         keys.room_id if new_room_id is None else new_room_id,
-        keys.requester_id, session, original_room_id=keys.room_id,
+        keys.requester_id, session, original_room_id=keys.room_id, include_waitlist=include_waitlist,
     )
     source = session.scalar(
         select(model)
@@ -218,6 +228,56 @@ def modify_booking(
         raise BookingError("預約狀態已變更")
     session.expire(booking, ["room"])
     return _finish(booking, room, slot, members, "BOOKING_MODIFIED", session)
+
+
+def cancel_booking(
+    booking_id: str, actor_id: str, *, campus_tz: tzinfo, now: datetime, session: Session
+) -> BookingResult:
+    """FR-11、18、30：本人整筆取消 BOOKED，同一交易處理同房候補及所有待寄通知。"""
+    if not actor_id:
+        raise BookingError("缺少預約者身分")
+    if now.utcoffset() != timedelta(0):
+        raise ValueError("now 須為帶時區的 UTC 時間")
+    booking, room = _lock_source(
+        Booking, booking_id, BookingStatus.BOOKED, session, actor_id=actor_id, include_waitlist=True
+    )
+    slot = _source_slot(booking, campus_tz, session)
+    if slot.start < now + timedelta(hours=3):
+        raise BookingError("距原開始時間不足 3 小時，無法取消")
+    changed = session.execute(
+        update(Booking)
+        .where(
+            Booking.id == booking_id,
+            Booking.requester_id == actor_id,
+            Booking.status == BookingStatus.BOOKED,
+        )
+        .values(
+            status=BookingStatus.CANCELLED, status_updated_at=now, updated_at=now,
+            status_reason="預約者已取消預約",
+        )
+    )
+    if changed.rowcount != 1:
+        raise BookingError("預約狀態已變更")
+
+    notification_ids = []
+
+    def try_promote(waitlist_id: str) -> str | None:
+        try:
+            result = create_from_waitlist(waitlist_id, campus_tz=campus_tz, now=now, session=session)
+        except BookingError as exc:
+            # 僅業務拒絕可繼續下一筆；寫入或通知失敗由外層回滾。
+            return str(exc)
+        notification_ids.extend(result.enqueued_notification_ids)
+        return None
+
+    expiry = waitlist_service.promote_for_room(
+        room.id, try_promote=try_promote, now=now, session=session
+    )
+    notification_ids.extend(expiry.enqueued_notification_ids)
+    members = [p.student_id for p in booking.participants]
+    cancelled = _finish(booking, room, slot, members, "BOOKING_CANCELLED", session)
+    notification_ids.extend(cancelled.enqueued_notification_ids)
+    return BookingResult(booking, tuple(notification_ids))
 
 
 def create_from_accepted_invitation(

@@ -20,6 +20,7 @@ from app.models import (
 from app.services.availability_policy import Violation
 from app.services.booking_service import (
     BookingError,
+    cancel_booking,
     create_booking,
     create_from_accepted_invitation,
     create_from_waitlist,
@@ -399,3 +400,83 @@ def test_outer_rollback_after_partial_enqueue(session, booking_dependencies, slo
             assert session.scalar(select(Booking)) is None
         else:
             assert original.status == BookingStatus.PENDING_CONFIRMATION
+
+
+def test_cancel_at_three_hours_keeps_history_and_cannot_repeat(session, now, slot):
+    period = slot(9, 11)
+    booking = create_booking("r1", period, "a", now=now, session=session).booking
+    booking.participants.append(BookingParticipant(student_id="b", accepted_at=now))
+    withdrawn = waiting(session, period, members=())
+    withdrawn.status = WaitlistStatus.WITHDRAWN
+    result = cancel_booking(booking.id, "a", campus_tz=period.campus_tz, now=now, session=session)
+    assert booking.status == BookingStatus.CANCELLED and booking.status_updated_at == now
+    assert booking.status_reason and [p.student_id for p in booking.participants] == ["b"]
+    assert_notified(session, result, "BOOKING_CANCELLED", {"a", "b"})
+    assert withdrawn.status == WaitlistStatus.WITHDRAWN
+    later = waiting(session, slot(12, 13))
+    with pytest.raises(BookingError):
+        cancel_booking(booking.id, "a", campus_tz=period.campus_tz, now=now, session=session)
+    assert later.status == WaitlistStatus.WAITING
+    assert len(notifications(session)) == 3
+
+
+@pytest.mark.parametrize("reason", ["late", "other", "missing", "pending", "checked_in", "completed", "no_show"])
+def test_rejected_cancellation_never_promotes(session, now, slot, reason):
+    period = slot(9, 10)
+    booking = create_booking("r1", period, "a", now=now, session=session).booking
+    if reason == "pending":
+        booking.status = BookingStatus.PENDING_CONFIRMATION
+    elif reason in ("checked_in", "completed", "no_show"):
+        booking.status = BookingStatus[reason.upper()]
+    original = booking.status
+    entry = waiting(session, slot(12, 13))
+    with pytest.raises(BookingError):
+        cancel_booking(
+            booking.id if reason != "missing" else "missing",
+            "b" if reason == "other" else "a", campus_tz=period.campus_tz,
+            now=now + timedelta(seconds=1) if reason == "late" else now, session=session,
+        )
+    assert booking.status == original and entry.status == WaitlistStatus.WAITING
+    assert len(notifications(session)) == 1
+
+
+def test_lost_cancel_transition_does_not_process_queue(session, now, slot):
+    period = slot(10, 11)
+    booking = create_booking("r1", period, "a", now=now, session=session).booking
+    entry = waiting(session, slot(12, 13))
+
+    @event.listens_for(session, "do_orm_execute")
+    def simulate_lost_transition(state):
+        if state.is_update:
+            state.statement = state.statement.where(False)
+
+    with pytest.raises(BookingError):
+        cancel_booking(booking.id, "a", campus_tz=period.campus_tz, now=now, session=session)
+    assert booking.status == BookingStatus.BOOKED
+    assert entry.status == WaitlistStatus.WAITING and entry.last_skip_reason is None
+    assert len(notifications(session)) == 1
+
+
+def test_cancel_failure_rolls_back_prior_promotion_and_notifications(
+    session, booking_dependencies, slot, now
+):
+    period = slot(10, 11)
+    booking = create_booking("r1", period, "b", now=now, session=session).booking
+    entry = waiting(session, period, members=("c",))
+    key = booking.id
+    session.commit()
+    enqueue = booking_dependencies.enqueue.side_effect
+
+    def fail_on_cancellation(payload, *, session):
+        if payload.notification_type == "BOOKING_CANCELLED":
+            assert entry.status == WaitlistStatus.PROMOTED
+            raise RuntimeError("enqueue failed")
+        return enqueue(payload, session=session)
+
+    booking_dependencies.enqueue.side_effect = fail_on_cancellation
+    with pytest.raises(RuntimeError, match="enqueue failed"), session.begin():
+        cancel_booking(key, "b", campus_tz=period.campus_tz, now=now, session=session)
+    assert booking.status == BookingStatus.BOOKED and entry.status == WaitlistStatus.WAITING
+    assert session.scalars(select(Booking)).one().id == key
+    assert session.scalar(select(BookingParticipant)) is None
+    assert len(notifications(session)) == 1
