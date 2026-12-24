@@ -79,6 +79,7 @@ def auth_error(error):
 
 
 @student.errorhandler(NotImplementedError)
+@student.errorhandler(booking_service.DeviceActivationError)
 @student.errorhandler(SQLAlchemyError)
 def unavailable(error):
     db.session.rollback()
@@ -260,7 +261,7 @@ def records(waitlist_only=False):
         tuple(key.id for key in keys if key.due and key.kind == "waitlist"),
     )
     with student_operation(scope):
-        rows = student_records.load_page(actor, keys, campus=g.campus, session=db.session())
+        rows = student_records.load_page(actor, keys, campus=g.campus, now=g.now, session=db.session())
     if _api():
         key = "waitlist" if waitlist_only else "records"
         return {key: rows, "page": page, "has_next": more, "csrf_token": generate_csrf()}
@@ -274,7 +275,7 @@ def invitations():
     keys = student_records.pending_invitation_keys(actor, session=db.session())
     with student_operation(_exact_scope(tuple(key.id for key in keys))):
         # 補算可能已關閉部分邀請，重新讀取後只提供本人的待回覆項目。
-        rows = student_records.load_page(actor, keys, campus=g.campus, session=db.session())
+        rows = student_records.load_page(actor, keys, campus=g.campus, now=g.now, session=db.session())
         pending = [row for row in rows if row["pending_invitation_id"]]
     if _api():
         return {"invitations": pending, "csrf_token": generate_csrf()}
@@ -509,6 +510,40 @@ def cancel_booking(booking_id):
     if error:
         return _error(error, 409)
     return _success(booking_id, BookingStatus.CANCELLED, "待確認申請已取消。" if pending else "預約已取消。")
+
+
+@student.post("/bookings/<booking_id>/devices/activate")
+@student.post("/api/bookings/<booking_id>/devices/activate", endpoint="api_activate_devices")
+def activate_devices(booking_id):
+    if _owned(booking_id) is None:
+        return _error("找不到可操作的預約。", 404)
+    try:
+        if set(_input()) - {"csrf_token"}:
+            raise ValueError("啟用設備無須提供其他欄位。")
+    except ValueError as exc:
+        return _error(str(exc), 400)
+
+    with student_operation(_exact_scope((booking_id,))):
+        try:
+            result = booking_service.activate_devices(
+                booking_id, g.student.student_db_id, now=g.now, session=db.session()
+            )
+        except booking_service.BookingError as exc:
+            # 到期或未到場的結案、關機、記點及通知仍須提交。
+            return _error(str(exc), 409)
+        target = url_for("devices.list_devices_page", room_id=result.room_id)
+        message = "已啟用本室設備。" if result.changed else "本室設備已在啟用狀態。"
+        if _api():
+            return {
+                "id": booking_id, "room_id": result.room_id, "message": message,
+                "changed": result.changed, "devices_url": target,
+                "devices": [
+                    {"id": d.id, "name": d.name, "is_activated": d.is_activated}
+                    for d in result.devices
+                ],
+            }
+    flash(message, "success")
+    return redirect(target, code=303)
 
 
 @student.get("/waitlist/new")

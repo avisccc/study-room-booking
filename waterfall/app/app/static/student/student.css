@@ -87,6 +87,8 @@ small { display: block; margin-top: 5px }
 .record { grid-template-columns: 1.4fr 2fr auto minmax(135px, auto); font-size: 15px }
 .record strong { display: inline-block; margin-top: 6px; font-size: 14px; color: var(--accent) }
 .roster small { margin-top: 4px }
+.activate { padding: 0; border: 0; box-shadow: none }
+.activate button { width: 100%; padding: 0 16px }
 .actions a { font-weight: 600; padding: 8px 0 }
 .actions a:last-child { color: #a2352b }
 .pagination { margin: 22px 0; justify-content: center }
@@ -122,6 +124,7 @@ textarea { display: block; width: 100%; margin-top: 8px; padding: 10px 12px; res
   .record { grid-template-columns: minmax(0, 1fr) auto; gap: 10px }
   .record .status { grid-area: 1 / 2 }
   .record .roster { grid-column: 1 / -1 }
+  .activate { grid-column: 1 / -1 }
   .withdraw { grid-column: 1 / -1; max-width: none }
   .actions { grid-column: 1 / -1; border-top: 1px dashed var(--border); padding-top: 6px }
   button { grid-column: 1 / -1 }

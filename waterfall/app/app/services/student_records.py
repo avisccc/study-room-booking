@@ -8,6 +8,7 @@ from app.models import (
     WaitlistEntry, WaitlistParticipant, WaitlistStatus,
 )
 from app.services.availability_policy import _booking_time
+from app.services.booking_service import can_activate_devices
 
 PAGE_SIZE = 10
 
@@ -57,7 +58,7 @@ def pending_invitation_keys(student_id, *, session):
     ).all()
 
 
-def _summary(entry, student_id, campus, sqlite):
+def _summary(entry, student_id, campus, sqlite, now):
     booking = isinstance(entry, Booking)
     owner = entry.requester_id == student_id
     roles = ["預約者" if booking else "候補申請人"] if owner else []
@@ -85,6 +86,7 @@ def _summary(entry, student_id, campus, sqlite):
             {"name": i.invitee.name, "status": i.status.value} for i in invitations
         ],
         "status": entry.status.value, "reason": entry.status_reason if booking else None,
+        "can_activate_devices": booking and can_activate_devices(entry, student_id, now=now, sqlite=sqlite),
     }
     if not booking:
         summary["joined_at"] = local(entry.created_at)
@@ -94,7 +96,7 @@ def _summary(entry, student_id, campus, sqlite):
     return summary
 
 
-def load_page(student_id, keys, *, campus, session):
+def load_page(student_id, keys, *, campus, now, session):
     result = {}
     for kind, model, member in (
         ("booking", Booking, BookingParticipant), ("waitlist", WaitlistEntry, WaitlistParticipant),
@@ -115,5 +117,5 @@ def load_page(student_id, keys, *, campus, session):
             query = query.where(WaitlistEntry.requester_id == student_id)
         sqlite = session.get_bind(mapper=model).dialect.name == "sqlite"
         for entry in session.scalars(query.execution_options(populate_existing=True)):
-            result[kind, entry.id] = _summary(entry, student_id, campus, sqlite)
+            result[kind, entry.id] = _summary(entry, student_id, campus, sqlite, now)
     return [result[key.kind, key.id] for key in keys if (key.kind, key.id) in result]

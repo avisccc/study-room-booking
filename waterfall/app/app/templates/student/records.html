@@ -56,6 +56,11 @@
             </details>
           {% elif row.pending_invitation_id %}
             <a class="reply-link" href="{{ url_for('student.invitations', _anchor='invite-' ~ row.pending_invitation_id) }}">回覆邀請</a>
+          {% elif row.can_activate_devices %}
+            <form class="activate" method="post" action="{{ url_for('student.activate_devices', booking_id=row.id) }}">
+              {{ csrf_field() }}
+              <button type="submit" aria-label="啟用 {{ row.room }} 虛擬設備">啟用虛擬設備</button>
+            </form>
           {% elif row.owner and row.status in ['BOOKED','PENDING_CONFIRMATION'] %}
             <div class="actions">
               {% if row.status == 'BOOKED' %}
