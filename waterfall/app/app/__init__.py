@@ -1,5 +1,5 @@
 from __future__ import annotations
-
+from app.routes.bookings import bookings_bp
 import os
 from datetime import datetime, timezone
 from typing import Any
@@ -47,6 +47,7 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
     app.register_blueprint(notifications_bp)
     app.register_blueprint(devices_bp)
     app.register_blueprint(student)
+    app.register_blueprint(bookings_bp)
 
     @app.before_request
     def load_current_user() -> None:
