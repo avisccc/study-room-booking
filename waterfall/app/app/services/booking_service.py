@@ -22,11 +22,12 @@ from app.models import (
     InvitationStatus,
     Student,
     StudyRoom,
+    VirtualDevice,
     WaitlistEntry,
     WaitlistParticipant,
     WaitlistStatus,
 )
-from app.services import notification_service, waitlist_service
+from app.services import device_service, notification_service, waitlist_service
 from app.services.availability_policy import (
     AvailabilityPolicy,
     AvailabilityResult,
@@ -42,6 +43,17 @@ _Source = TypeVar("_Source", Booking, WaitlistEntry)
 class BookingResult:
     booking: Booking
     enqueued_notification_ids: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class DeviceActivation:
+    room_id: str
+    changed: bool
+    devices: tuple[VirtualDevice, ...]
+
+
+class DeviceActivationError(Exception):
+    """設備可能已部分變更，外層必須回滾。"""
 
 
 class BookingError(Exception):
@@ -200,6 +212,52 @@ def create_booking(
     booking = _new_booking(room, slot, requester_id, now, "預約成立")
     session.add(booking)
     return _finish(booking, room, slot, (), "BOOKING_CONFIRMED", session, prior_ids=ids)
+
+
+def can_activate_devices(booking: Booking, actor_id: str, *, now: datetime, sqlite: bool) -> bool:
+    """FR-46：紀錄頁與鎖後重驗共用同一個使用區間。"""
+    if booking.requester_id != actor_id or booking.status != BookingStatus.CHECKED_IN:
+        return False
+    start = _booking_time(booking.start_time, sqlite=sqlite)
+    end = _booking_time(booking.end_time, sqlite=sqlite)
+    return start <= now < end
+
+
+def activate_devices(
+    booking_id: str, actor_id: str, *, now: datetime, session: Session
+) -> DeviceActivation:
+    """FR-45～47：與館員結束使用鎖定同一筆預約，再切換該房設備。"""
+    if not actor_id:
+        raise BookingError("缺少預約者身分")
+    if now.utcoffset() != timedelta(0):
+        raise ValueError("now 須為帶時區的 UTC 時間")
+    booking = session.scalar(
+        select(Booking).join(Booking.room)
+        .where(Booking.id == booking_id, Booking.requester_id == actor_id)
+        .with_for_update(of=Booking)
+        .execution_options(populate_existing=True)
+    )
+    if booking is None:
+        raise BookingError("找不到可操作的預約。")
+    sqlite = session.get_bind(mapper=Booking).dialect.name == "sqlite"
+    if not can_activate_devices(booking, actor_id, now=now, sqlite=sqlite):
+        if booking.status in (BookingStatus.COMPLETED, BookingStatus.CANCELLED, BookingStatus.NO_SHOW):
+            raise BookingError("這筆預約已結案，無法啟用設備。")
+        raise BookingError("僅限已報到的預約者在預約時段內啟用設備。")
+
+    try:
+        changed = device_service.set_room_device_power(
+            booking.room_id, on=True, reason="REQUESTER_ACTIVATION", now=now, session=session
+        )
+        # Gateway 只回傳有變動的設備，須另查全房才能判斷重送及實際狀態。
+        devices = device_service.list_virtual_devices(room_id=booking.room_id, session=session)
+    except Exception as exc:
+        raise DeviceActivationError("設備服務無法完成啟用") from exc
+    if not devices and not changed:
+        raise BookingError("此討論室沒有可啟用的虛擬設備。")
+    if not devices or any(d.room_id != booking.room_id or not d.is_activated for d in devices):
+        raise DeviceActivationError("設備啟用結果不一致")
+    return DeviceActivation(booking.room_id, bool(changed), tuple(devices))
 
 
 def modify_booking(

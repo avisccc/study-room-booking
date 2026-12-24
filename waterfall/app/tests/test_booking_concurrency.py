@@ -5,21 +5,27 @@
 
 import os
 from concurrent.futures import ThreadPoolExecutor
+from datetime import timedelta
+from queue import Queue
 from threading import Barrier
+from time import monotonic, sleep
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import create_engine, func, select, text
+from sqlalchemy import create_engine, event, func, select, text
 from sqlalchemy.engine import make_url
 from sqlalchemy.orm import Session
 from sqlalchemy.schema import CreateSchema, DropSchema
 
 from app.extensions import db
 from app.models import (
-    Booking, BookingStatus, InvitationStatus, NotificationRecord, WaitlistEntry, WaitlistStatus,
+    Booking, BookingStatus, InvitationStatus, NotificationRecord, VirtualDevice, WaitlistEntry, WaitlistStatus,
 )
 from app.services.availability_policy import Violation
-from app.services.booking_service import BookingError, cancel_booking, create_booking
+from app.services.booking_lifecycle_service import (
+    ReconcileScope, complete_booking_early, reconcile_bookings_in_scope,
+)
+from app.services.booking_service import BookingError, activate_devices, cancel_booking, create_booking
 from app.services.invitation_service import accept_invitation, create_pending_booking
 from app.services.waitlist_service import WaitlistError, join_waitlist
 
@@ -51,6 +57,112 @@ def postgres(seed_booking_data):
                 connection.execute(DropSchema(schema, cascade=True))
     finally:
         engine.dispose()
+
+
+def _track_device_locks(session, action):
+    locks = []
+
+    @event.listens_for(session.connection(), "after_cursor_execute")
+    def trace_lock(conn, cursor, statement, params, context, many):
+        # 補算也會查詢待確認預約，未選到列的查詢不持有該預約的列鎖。
+        if not cursor.rowcount:
+            return
+        sql = " ".join(statement.split())
+        if "FOR UPDATE" in sql and ".virtual_devices " in sql:
+            assert ".virtual_devices.name ASC," in sql and ".virtual_devices.id ASC" in sql
+            locks.append("devices")
+        elif "FOR UPDATE" in sql and ".bookings " in sql:
+            locks.append("booking")
+        elif action == "expiry" and sql.startswith("UPDATE ") and ".bookings SET " in sql:
+            locks.append("booking")
+
+    return locks
+
+
+@pytest.mark.parametrize("first,second,expected", [
+    ("activate", "activate", "unchanged"),
+    ("activate", "early", "closed"), ("early", "activate", "denied"),
+    ("activate", "expiry", "closed"), ("expiry", "activate", "denied"),
+])
+def test_device_operations_lock_booking_before_devices(
+    postgres, app, monkeypatch, slot, first, second, expected
+):
+    period = slot(10, 12)
+    scope = ReconcileScope(booking_ids=("mine",), waitlist_ids=())
+    with app.app_context():
+        # 使用與路由相同的 Flask-SQLAlchemy Session，兩個 context 各自取連線。
+        monkeypatch.setitem(db.engines, None, postgres)
+    with Session(postgres) as session, session.begin():
+        session.add(Booking(
+            id="mine", requester_id="a", room_id="r1", status=BookingStatus.CHECKED_IN,
+            checked_in_at=period.start, start_time=period.start, end_time=period.end,
+        ))
+        for key in ("b", "a"):
+            session.add(VirtualDevice(
+                id=key, room_id="r1", name="燈", is_activated=first != "activate",
+            ))
+
+    def operate(session, action, now):
+        locks = _track_device_locks(session, action)
+        if action == "early":
+            complete_booking_early("mine", now=period.end - timedelta(seconds=1), session=session)
+        elif action == "expiry":
+            result = reconcile_bookings_in_scope(scope, now=period.end, session=session)
+            assert result.completed_ids == ["mine"]
+        else:
+            reconcile_bookings_in_scope(scope, now=now, session=session)
+            try:
+                changed = activate_devices("mine", "a", now=now, session=session).changed
+            except BookingError:
+                assert locks == ["booking"]
+                return "denied"
+            assert locks == ["booking", "devices"]
+            return "activated" if changed else "unchanged"
+        assert locks == ["booking", "devices"]
+        return "closed"
+
+    waiting = Queue()
+
+    def contender():
+        with app.app_context(), db.session.begin():
+            session = db.session()
+            session.execute(text("SET LOCAL lock_timeout = '10s'"))
+            # 保留首筆交易提交前的 ORM 物件，確認取得鎖後會重讀狀態。
+            cached = session.scalars(select(VirtualDevice)).all()
+            assert len(cached) == 2
+            waiting.put(session.scalar(select(func.pg_backend_pid())))
+            return operate(session, second, period.start + timedelta(minutes=1))
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        with app.app_context(), db.session.begin():
+            session = db.session()
+            result = operate(session, first, period.start)
+            assert result == ("activated" if first == "activate" else "closed")
+            future = pool.submit(contender)
+            pid = waiting.get(timeout=10)
+            deadline = monotonic() + 5
+            blocked = text("SELECT pg_backend_pid() = ANY(pg_blocking_pids(:pid))")
+            while not session.scalar(blocked, {"pid": pid}):
+                if future.done():
+                    pytest.fail(f"第二筆操作未等待預約鎖：{future.result()}")
+                assert monotonic() < deadline, "第二筆交易未進入鎖等待"
+                sleep(0.01)
+        assert future.result(timeout=10) == expected
+
+    duplicate = first == second
+    early = "early" in (first, second)
+    with Session(postgres) as session:
+        booking = session.get(Booking, "mine")
+        assert booking.status == (BookingStatus.CHECKED_IN if duplicate else BookingStatus.COMPLETED)
+        for device in session.scalars(select(VirtualDevice)):
+            assert device.is_activated == duplicate
+            assert device.last_control_action == ("ACTIVATE" if duplicate else "DEACTIVATE")
+            if duplicate:
+                assert device.trigger_reason == "REQUESTER_ACTIVATION"
+                assert device.updated_at == period.start
+            else:
+                assert ("提前結束" if early else "已達結束時間") in device.trigger_reason
+                assert device.updated_at == (period.end - timedelta(seconds=1) if early else period.end)
 
 
 @pytest.mark.parametrize("limit", [

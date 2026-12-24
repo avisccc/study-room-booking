@@ -36,6 +36,9 @@
         <a href="{{ url_for('student.invitations') }}" {% if request.endpoint == 'student.invitations' %}aria-current="page"{% endif %}>待回覆邀請</a>
         <a href="{{ url_for('student.waitlist') }}" {% if request.endpoint in ['student.waitlist', 'student.join_waitlist'] %}aria-current="page"{% endif %}>我的候補</a>
         <a href="{{ url_for('student.records') }}" {% if request.endpoint == 'student.records' %}aria-current="page"{% endif %}>我的紀錄</a>
+        <a href="{{ url_for('penalties.my_penalties_page') }}">我的點數</a>
+        <a href="{{ url_for('notifications.my_notifications_page') }}">我的通知</a>
+        <a href="{{ url_for('devices.list_devices_page') }}">虛擬設備</a>
       </nav>
       <div class="student">
         {{ icon('person') }}{{ g.student.student_name or g.student.student_id or '學生' }}
