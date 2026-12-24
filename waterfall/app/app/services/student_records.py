@@ -4,7 +4,7 @@ from sqlalchemy import and_, literal, or_, select, union_all
 from sqlalchemy.orm import joinedload, selectinload
 
 from app.models import (
-    Booking, BookingInvitation, BookingParticipant, BookingStatus, Student, StudyRoom,
+    Booking, BookingInvitation, BookingParticipant, BookingStatus, InvitationStatus, Student, StudyRoom,
     WaitlistEntry, WaitlistParticipant, WaitlistStatus,
 )
 from app.services.availability_policy import _booking_time
@@ -20,20 +20,22 @@ def _related(student_id):
     )
 
 
-def page_keys(student_id, page, *, now, session):
+def page_keys(student_id, page, *, now, session, waitlist_only=False):
     # 同時受邀且已成為參與者仍只有一筆。候補僅限本人提出。
-    records = union_all(
-        select(
+    waiting = select(
+        literal("waitlist").label("kind"), WaitlistEntry.id, WaitlistEntry.created_at,
+        and_(WaitlistEntry.start_time <= now, WaitlistEntry.status == WaitlistStatus.WAITING).label("due"),
+    ).where(WaitlistEntry.requester_id == student_id)
+    if waitlist_only:
+        records = waiting.subquery()
+    else:
+        bookings = select(
             literal("booking").label("kind"), Booking.id, Booking.created_at,
             and_(Booking.start_time <= now, Booking.status.in_((
                 BookingStatus.PENDING_CONFIRMATION, BookingStatus.BOOKED, BookingStatus.CHECKED_IN,
             ))).label("due"),
-        ).where(_related(student_id)),
-        select(
-            literal("waitlist"), WaitlistEntry.id, WaitlistEntry.created_at,
-            and_(WaitlistEntry.start_time <= now, WaitlistEntry.status == WaitlistStatus.WAITING),
-        ).where(WaitlistEntry.requester_id == student_id),
-    ).subquery()
+        ).where(_related(student_id))
+        records = union_all(bookings, waiting).subquery()
     keys = session.execute(
         select(records.c.kind, records.c.id, records.c.due)
         .order_by(records.c.created_at.desc(), records.c.kind, records.c.id)
@@ -42,12 +44,26 @@ def page_keys(student_id, page, *, now, session):
     return keys[:PAGE_SIZE], len(keys) > PAGE_SIZE
 
 
+def pending_invitation_keys(student_id, *, session):
+    return session.execute(
+        select(literal("booking").label("kind"), Booking.id)
+        .join(Booking.invitations)
+        .where(
+            BookingInvitation.invitee_id == student_id,
+            BookingInvitation.status == InvitationStatus.PENDING,
+            Booking.status == BookingStatus.PENDING_CONFIRMATION,
+        )
+        .order_by(Booking.start_time, Booking.id)
+    ).all()
+
+
 def _summary(entry, student_id, campus, sqlite):
     booking = isinstance(entry, Booking)
     owner = entry.requester_id == student_id
     roles = ["預約者" if booking else "候補申請人"] if owner else []
     invitations = entry.invitations if booking else ()
-    if any(i.invitee_id == student_id for i in invitations):
+    mine = next((i for i in invitations if i.invitee_id == student_id), None)
+    if mine:
         roles.append("受邀者")
     if any(p.student_id == student_id for p in entry.participants):
         roles.append("參與者")
@@ -55,16 +71,27 @@ def _summary(entry, student_id, campus, sqlite):
     def local(value):
         return campus.to_taipei(_booking_time(value, sqlite=sqlite)).isoformat(timespec="minutes")
 
-    return {
+    summary = {
         "kind": "booking" if booking else "waitlist", "id": entry.id,
         "room": entry.room.name, "start": local(entry.start_time), "end": local(entry.end_time),
         "roles": roles, "owner": owner, "requester": entry.requester.name,
         "participants": sorted(p.student.name for p in entry.participants),
+        "agree_to_waitlist": entry.agree_to_waitlist if invitations else None,
+        "pending_invitation_id": (
+            mine.id if mine and mine.status == InvitationStatus.PENDING
+            and entry.status == BookingStatus.PENDING_CONFIRMATION else None
+        ),
         "invitations": [
             {"name": i.invitee.name, "status": i.status.value} for i in invitations
         ],
-        "status": entry.status.value, "reason": entry.status_reason if booking else entry.last_skip_reason,
+        "status": entry.status.value, "reason": entry.status_reason if booking else None,
     }
+    if not booking:
+        summary["joined_at"] = local(entry.created_at)
+        summary["status_changed_at"] = local(entry.status_changed_at)
+        if entry.status == WaitlistStatus.WAITING:
+            summary["reason"] = entry.last_skip_reason
+    return summary
 
 
 def load_page(student_id, keys, *, campus, session):

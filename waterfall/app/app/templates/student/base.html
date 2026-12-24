@@ -33,6 +33,8 @@
     {% if g.student %}
       <nav aria-label="學生功能">
         <a href="{{ url_for('student.rooms') }}" {% if request.endpoint == 'student.rooms' %}aria-current="page"{% endif %}>查詢討論室</a>
+        <a href="{{ url_for('student.invitations') }}" {% if request.endpoint == 'student.invitations' %}aria-current="page"{% endif %}>待回覆邀請</a>
+        <a href="{{ url_for('student.waitlist') }}" {% if request.endpoint in ['student.waitlist', 'student.join_waitlist'] %}aria-current="page"{% endif %}>我的候補</a>
         <a href="{{ url_for('student.records') }}" {% if request.endpoint == 'student.records' %}aria-current="page"{% endif %}>我的紀錄</a>
       </nav>
       <div class="student">

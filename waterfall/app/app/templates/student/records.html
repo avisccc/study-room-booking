@@ -1,5 +1,6 @@
 {% extends 'student/base.html' %}
-{% block title %}我的紀錄{% endblock %}
+{% set title = '我的候補' if waitlist_only else '我的紀錄' %}
+{% block title %}{{ title }}{% endblock %}
 {% block content %}
   {% set labels = {
     'PENDING_CONFIRMATION':'待確認', 'BOOKED':'已預約', 'CHECKED_IN':'已報到',
@@ -8,9 +9,12 @@
     'PENDING':'未回覆', 'ACCEPTED':'已接受', 'REJECTED':'已拒絕', 'CLOSED':'已結束'
   } %}
   <div class="heading">
-    <h1>我的紀錄</h1>
+    <h1>{{ title }}</h1>
     <span class="local">{{ icon('clock') }}台北時間 {{ g.local_now.strftime('%m/%d %H:%M') }}</span>
   </div>
+  {% if waitlist_only %}
+    <p class="inbox-note">只列出你提出的候補。遞補成功後，請到<a href="{{ url_for('student.records') }}">我的紀錄</a>查看正式預約。</p>
+  {% endif %}
   {% if rows %}
     <div class="list">
       {% for row in rows %}
@@ -26,15 +30,33 @@
             {% if row.invitations %}
               <p>邀請　{% for invite in row.invitations %}{{ invite.name }}（{{ labels[invite.status] }}）{% if not loop.last %}、{% endif %}{% endfor %}</p>
             {% endif %}
-            {% if row.reason %}<small>{{ row.reason }}</small>{% endif %}
+            {% if row.kind == 'waitlist' %}
+              <small>加入時間　{{ row.joined_at[:16]|replace('T', ' ') }}</small>
+              {% if row.status == 'WAITING' %}
+                <small>尚未占房。{% if row.reason %}上次未遞補原因：{{ row.reason }}{% endif %}</small>
+              {% else %}
+                <small>{{ labels[row.status] }}　{{ row.status_changed_at[:16]|replace('T', ' ') }}</small>
+              {% endif %}
+            {% elif row.reason %}<small>{{ row.reason }}</small>{% endif %}
             {% if row.status == 'PENDING_CONFIRMATION' %}
-              <small>尚未占房。{% if row.owner %}如需修改，請取消後重新建立。{% endif %}</small>
+              <small>尚未占房。{{ '已同意' if row.agree_to_waitlist else '未同意' }}全員接受後遇時段衝突轉候補。{% if row.owner %}如需修改，請取消後重新建立。{% endif %}</small>
             {% endif %}
           </div>
           <div class="status">
             <span class="{{ 'free' if row.status in ['BOOKED','CHECKED_IN','PROMOTED'] else 'busy' if row.status in ['WAITING','PENDING_CONFIRMATION'] else '' }}">{{ labels[row.status] }}</span>
           </div>
-          {% if row.owner and row.status in ['BOOKED','PENDING_CONFIRMATION'] %}
+          {% if row.kind == 'waitlist' and row.status == 'WAITING' %}
+            <details class="withdraw">
+              <summary>退出候補</summary>
+              <form method="post" action="{{ url_for('student.withdraw_waitlist', waitlist_id=row.id) }}">
+                {{ csrf_field() }}
+                <small>退出後{{ '全組' if row.participants else '本次申請' }}不再參與遞補。</small>
+                <button type="submit" class="danger">確認退出</button>
+              </form>
+            </details>
+          {% elif row.pending_invitation_id %}
+            <a class="reply-link" href="{{ url_for('student.invitations', _anchor='invite-' ~ row.pending_invitation_id) }}">回覆邀請</a>
+          {% elif row.owner and row.status in ['BOOKED','PENDING_CONFIRMATION'] %}
             <div class="actions">
               {% if row.status == 'BOOKED' %}
                 <a href="{{ url_for('student.booking_form', booking_id=row.id) }}">修改</a>
@@ -46,13 +68,13 @@
       {% endfor %}
     </div>
   {% else %}
-    <div class="empty"><h3>這一頁沒有紀錄</h3><a href="{{ url_for('student.rooms') }}">查詢討論室</a></div>
+    <div class="empty"><h3>{{ '這一頁沒有候補紀錄' if waitlist_only else '這一頁沒有紀錄' }}</h3><a href="{{ url_for('student.rooms') }}">查詢討論室</a></div>
   {% endif %}
   {% if page > 1 or more %}
     <div class="pagination" role="navigation" aria-label="紀錄分頁">
-      {% if page > 1 %}<a href="{{ url_for('student.records', page=page-1) }}">上一頁</a>{% endif %}
+      {% if page > 1 %}<a href="{{ url_for(request.endpoint, page=page-1) }}">上一頁</a>{% endif %}
       <span>第 {{ page }} 頁</span>
-      {% if more %}<a href="{{ url_for('student.records', page=page+1) }}">下一頁</a>{% endif %}
+      {% if more %}<a href="{{ url_for(request.endpoint, page=page+1) }}">下一頁</a>{% endif %}
     </div>
   {% endif %}
 {% endblock %}

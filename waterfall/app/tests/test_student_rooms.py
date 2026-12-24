@@ -1,8 +1,7 @@
-"""A05。真實 Flask、CSRF、SQLAlchemy、TimeSlot 與 AvailabilityPolicy，替代未交付的 C 服務。"""
+"""A05。使用實際 Flask、CSRF、SQLAlchemy、時段、可用性與生命週期補算。"""
 
 import re
 import sys
-from dataclasses import dataclass
 from datetime import timedelta
 from types import SimpleNamespace
 
@@ -15,7 +14,7 @@ from app.extensions import db
 from app.models import (
     Booking, BookingStatus, RoomOpenSchedule, WaitlistEntry, WaitlistStatus,
 )
-from app.services import auth_service, booking_lifecycle_service as lifecycle
+from app.services import auth_service
 
 
 def search(web, **query):
@@ -198,7 +197,8 @@ def test_reconcile_exact_overlap_before_check_and_dispatch_only_after_commit(app
         db.session.commit()
     commits = []
 
-    def reconcile(scope, *, now, session):
+    def reconcile(scope, *, now, include_reminders, session):
+        assert include_reminders is False
         assert scope.room_ids == ("r2",) and scope.booking_ids == ("target",)
         assert scope.student_db_id is None
         assert now == web.clock.now.return_value and session is web.auth.call_args.kwargs["session"]
@@ -234,7 +234,7 @@ def test_reconcile_exact_overlap_before_check_and_dispatch_only_after_commit(app
                    for key in ("other", "endpoint", "later"))
 
 
-def test_waitlist_scope_never_broadens_to_unrelated_records(app, web, slot, monkeypatch):
+def test_waitlist_scope_never_broadens_to_unrelated_records(app, web, slot):
     with app.app_context():
         period = slot(5, 9)
         for room in ("r1", "r2"):
@@ -243,16 +243,10 @@ def test_waitlist_scope_never_broadens_to_unrelated_records(app, web, slot, monk
                 status=WaitlistStatus.WAITING,
             ))
         db.session.commit()
-    if not hasattr(lifecycle.ReconcileScope, "waitlist_ids"):
-        assert search(web, start=7, end=9, equipment="projector").status_code == 503
-        web.reconcile.assert_not_called()
-
-        @dataclass(frozen=True)
-        class Scope(lifecycle.ReconcileScope):
-            waitlist_ids: tuple[str, ...] | None = None
-
-        monkeypatch.setattr(lifecycle, "ReconcileScope", Scope)
     assert search(web, start=7, end=9, equipment="projector").status_code == 200
     scope = web.reconcile.call_args.args[0]
     assert scope.waitlist_ids == ("r2",) and scope.booking_ids == ()
-    web.dispatch.assert_not_called()
+    web.dispatch.assert_called_once()
+    with app.app_context():
+        assert db.session.get(WaitlistEntry, "r1").status == WaitlistStatus.WAITING
+        assert db.session.get(WaitlistEntry, "r2").status == WaitlistStatus.EXPIRED

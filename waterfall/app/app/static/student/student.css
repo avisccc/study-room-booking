@@ -93,24 +93,52 @@ small { display: block; margin-top: 5px }
 .empty { text-align: center; padding: 42px 16px }
 .empty .icon { font-size: 28px; color: var(--muted); margin-bottom: 10px }
 .empty p { margin-top: 6px }
+.invite-fields { margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--border) }
+.invite-fields label, .reply label { font-weight: 600 }
+textarea { display: block; width: 100%; margin-top: 8px; padding: 10px 12px; resize: vertical; border: 1px solid #bac9d5; border-radius: 8px; color: inherit; font: inherit; font-size: 16px; font-weight: 400 }
+.consent { display: flex; gap: 8px; margin-top: 14px; cursor: pointer }
+.consent input { accent-color: var(--accent); width: 18px; height: 18px; flex: none; margin: 3px 0 }
+.inbox-note { margin-bottom: 16px }
+.invitation { grid-template-columns: 1fr minmax(220px, 30%) }
+.invitation:target { background: #eff9f8 }
+.invitation .period { margin: 4px 0 12px }
+.reply form { background: transparent; border: 0; box-shadow: none; padding: 0 }
+.reply button { width: 100% }
+.reply summary { color: #a2352b; text-align: center; padding: 10px; cursor: pointer }
+.reply .danger { margin-top: 10px }
+.reply-link { justify-self: end; font-weight: 600 }
+.queue-link { display: inline-block; margin: 6px 0 0 10px; font-weight: 600; font-size: 14px }
+.withdraw { justify-self: end; max-width: 180px }
+.withdraw summary { color: #a2352b; font-weight: 600; padding: 8px 0; cursor: pointer; text-align: right }
+.withdraw form { padding: 0; border: none; box-shadow: none }
+.withdraw button { margin-top: 8px; padding: 0 18px; width: 100% }
 @media (max-width: 930px) {
   .bar { gap: 14px }
   .fields, .booking-panel .fields { grid-template-columns: repeat(2, minmax(0, 1fr)) }
   .record { grid-template-columns: minmax(0, 1fr) auto; gap: 10px }
   .record .status { grid-area: 1 / 2 }
   .record .roster { grid-column: 1 / -1 }
+  .withdraw { grid-column: 1 / -1; max-width: none }
   .actions { grid-column: 1 / -1; border-top: 1px dashed var(--border); padding-top: 6px }
   button { grid-column: 1 / -1 }
   article { grid-template-columns: 1.3fr 1fr 1fr }
   .equipment { grid-row: 2; grid-column: 1 / -1 }
 }
-@media (max-width: 620px) {
+@media (max-width: 850px) {
   .bar { min-height: 62px; gap: 10px; padding-top: 14px; flex-wrap: wrap }
   .student { gap: 4px; font-size: 14px }
   .student .logout button { padding: 0 3px }
   .brand { font-size: 16px }
   .mark { width: 32px; height: 32px }
-  nav { width: 100%; order: 3; min-height: 42px }
+  nav { width: 100%; order: 3; min-height: 44px; gap: 4px; justify-content: space-between; font-size: 15px }
+  nav a { padding-inline: 2px }
+  .invitation { grid-template-columns: minmax(0, 1fr) }
+  .reply-link { grid-column: 1 / -1 }
+}
+@media (max-width: 360px) {
+  nav { font-size: 14px; gap: 0 }
+}
+@media (max-width: 620px) {
   main { padding-top: 22px }
   h1 { font-size: 23px }
   .local { font-size: 13px; gap: 4px }

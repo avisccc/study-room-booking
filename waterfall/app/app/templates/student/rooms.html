@@ -71,6 +71,8 @@
             {% for reason in row.reasons %}<small>{{ reason }}</small>{% endfor %}
             {% if row.available %}
               <a class="reserve" href="{{ url_for('student.booking_form', _method='GET', room_id=row.id, date=values.date, start=values.start, end=values.end) }}" aria-label="預約 {{ row.name }}">預約</a>
+            {% elif row.occupied and not row.reasons %}
+              <a class="queue-link" href="{{ url_for('student.join_waitlist', _method='GET', room_id=row.id, date=values.date, start=values.start, end=values.end) }}" aria-label="查看 {{ row.name }} 候補條件">查看候補條件</a>
             {% endif %}
           </div>
         </article>

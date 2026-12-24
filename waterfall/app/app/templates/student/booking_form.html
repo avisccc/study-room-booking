@@ -18,6 +18,9 @@
     <form method="post" action="{{ action }}">
       {{ csrf_field() }}
       {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+      {% if can_waitlist %}
+        <p>原時段可<a href="{{ url_for('student.join_waitlist', _method='GET', room_id=values.room_id, date=values.date, start=values.start, end=values.end) }}">申請單人候補</a>，也可以改選其他時段。</p>
+      {% endif %}
       {% if original %}
         <div class="original">
           <strong>{{ '待確認申請' if original.pending else '原預約' }}　{{ original.room }}</strong>
@@ -43,7 +46,16 @@
         {% if original %}
           <p class="hint">原開始與新開始時間都須距現在至少 3 小時。修改時會保留參與名單。</p>
         {% else %}
-          <p class="hint">本次為單人預約。送出後會重新確認空房與個人預約資格。</p>
+          <div class="invite-fields">
+            <label for="invitees">邀請同學（選填）</label>
+            <textarea id="invitees" name="invitees" rows="2" aria-describedby="invite-help"
+                      placeholder="輸入學號或 Email，多人請用逗號或換行分隔">{{ values.get('invitees', '') }}</textarea>
+            <small id="invite-help">留白即為單人預約。多人申請須在開始前全員接受，待確認期間不占房、不計入額度。逾期或有人拒絕，整筆申請將取消。</small>
+            <label class="consent">
+              <input type="checkbox" name="agree_to_waitlist" value="1" {% if values.get('agree_to_waitlist') == '1' %}checked{% endif %}>
+              全員接受後，若只有時段衝突，我同意全組轉入候補。
+            </label>
+          </div>
         {% endif %}
       {% endif %}
       <div class="form-actions">
