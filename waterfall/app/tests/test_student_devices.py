@@ -5,6 +5,7 @@ from datetime import datetime, timedelta
 
 import pytest
 from sqlalchemy import select, update
+from sqlalchemy.exc import SQLAlchemyError
 from werkzeug.security import generate_password_hash
 
 from app.extensions import db
@@ -13,6 +14,7 @@ from app.models import (
     NotificationStatus, PenaltyPointItem, Student, SuspensionRecord, VirtualDevice, WaitlistEntry, WaitlistStatus,
 )
 from app.services import booking_lifecycle_service, booking_service, device_service
+from app.services.notification_service import MockMailTransport
 from app.time_utils import FixedClock
 
 
@@ -144,12 +146,28 @@ def test_api_returns_all_devices_for_existing_booking_during_suspension(app, log
     }
 
 
-def test_identity_csrf_and_untrusted_fields(app, login, slot):
+@pytest.mark.parametrize("path", [FORM, API])
+@pytest.mark.parametrize("token", [None, "invalid"])
+def test_activation_csrf_rejected_before_reconciliation(app, login, slot, path, token):
+    owner, _ = login()
+    app.config["CLOCK"] = FixedClock(slot(10, 12).start + timedelta(minutes=11))
+    if path == FORM:
+        response = owner.post(path, data={"csrf_token": token} if token else {})
+    else:
+        response = owner.post(path, headers={"X-CSRFToken": token} if token else {}, json={})
+    assert response.status_code == 400
+    message = response.json["error"] if path == API else response.text
+    assert "表單驗證失敗" in message
+    with app.app_context():
+        assert db.session.get(Booking, "mine").status == BookingStatus.BOOKED
+        assert db.session.scalar(select(PenaltyPointItem)) is None
+        assert db.session.scalar(select(NotificationRecord)) is None
+
+
+def test_identity_and_untrusted_fields(app, login, slot):
     check_in(login)
     owner, headers = login()
     assert owner.get(FORM).status_code == owner.get(API).status_code == 405
-    assert owner.post(FORM).status_code == 400
-    assert owner.post(API, headers={"X-CSRFToken": "invalid"}, json={}).status_code == 400
     for key, value in [("room_id", "r2"), ("actor_id", "b"), ("status", "CHECKED_IN")]:
         assert owner.post(API, headers=headers, json={key: value}).status_code == 400
     for actor, code in [(None, 401), ("lib", 403), ("b", 404), ("c", 404)]:
@@ -198,7 +216,8 @@ def test_invalid_activation_never_changes_devices(app, login, slot, case):
         assert db.session.scalar(select(PenaltyPointItem)) is None
 
 
-def test_no_show_denial_commits_only_target_once(app, login, slot):
+@pytest.mark.parametrize("path", [FORM, API])
+def test_no_show_rollback_then_retry_commits_only_target_once(app, login, slot, monkeypatch, path):
     owner, headers = login()
     period = slot(10, 12)
     app.config["CLOCK"] = FixedClock(period.start + timedelta(minutes=10, seconds=1))
@@ -211,8 +230,41 @@ def test_no_show_denial_commits_only_target_once(app, login, slot):
         ])
         db.session.commit()
 
+    def activate():
+        if path == FORM:
+            return owner.post(path, data={"csrf_token": headers["X-CSRFToken"]})
+        return owner.post(path, headers=headers, json={})
+
+    sent = []
+    send = MockMailTransport.send
+
+    def track_send(self, record):
+        sent.append(record.id)
+        return send(self, record)
+
+    monkeypatch.setattr(MockMailTransport, "send", track_send)
+    reconcile = booking_lifecycle_service.reconcile_bookings_in_scope
+    rolled_back = []
+
+    def fail_after_enqueue(*args, **kwargs):
+        result = reconcile(*args, **kwargs)
+        assert result.marked_no_show_ids == ["mine"]
+        assert len(result.enqueued_notification_ids) == 1
+        rolled_back.extend(result.enqueued_notification_ids)
+        raise SQLAlchemyError("模擬補算已建立通知後失敗")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(booking_lifecycle_service, "reconcile_bookings_in_scope", fail_after_enqueue)
+        assert activate().status_code == 503
+    assert len(rolled_back) == 1 and sent == []
+    with app.app_context():
+        assert db.session.get(Booking, "mine").status == BookingStatus.BOOKED
+        assert db.session.get(VirtualDevice, "door").is_activated
+        assert db.session.scalar(select(PenaltyPointItem)) is None
+        assert db.session.scalar(select(NotificationRecord)) is None
+
     for _ in range(2):
-        assert owner.post(API, headers=headers, json={}).status_code == 409
+        assert activate().status_code == 409
     with app.app_context():
         assert db.session.get(Booking, "mine").status == BookingStatus.NO_SHOW
         assert db.session.get(Booking, "other").status == BookingStatus.BOOKED
@@ -224,6 +276,7 @@ def test_no_show_denial_commits_only_target_once(app, login, slot):
         notice, = db.session.scalars(select(NotificationRecord))
         assert notice.notification_type == "NO_SHOW_PENALTY" and notice.recipient_id == "a"
         assert notice.status == NotificationStatus.SENT and notice.last_attempt_at
+        assert sent == [notice.id] and notice.id not in rolled_back
 
 
 @pytest.mark.parametrize("failure", ["exception", "partial"])

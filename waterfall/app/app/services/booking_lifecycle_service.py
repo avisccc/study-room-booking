@@ -461,7 +461,7 @@ def _lock_booking(sess: Session, booking_id: str) -> Booking:
         .where(Booking.id == booking_id)
         .execution_options(populate_existing=True)
     )
-    if sess.bind is not None and sess.bind.dialect.name == "postgresql":
+    if sess.get_bind(mapper=Booking).dialect.name == "postgresql":
         stmt = stmt.with_for_update()
     booking = sess.scalar(stmt)
     if booking is None:

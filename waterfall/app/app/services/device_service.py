@@ -57,8 +57,9 @@ class VirtualDeviceGateway:
             .where(VirtualDevice.room_id == room_id)
             .order_by(VirtualDevice.name.asc(), VirtualDevice.id.asc())
         )
-        if sess.bind is not None and sess.bind.dialect.name == "postgresql":
-            stmt = stmt.with_for_update()
+        if sess.get_bind(mapper=VirtualDevice).dialect.name == "postgresql":
+            # 等待列鎖期間其他交易可能已切換設備，須更新 Session 中的舊狀態。
+            stmt = stmt.with_for_update().execution_options(populate_existing=True)
         devices = list(sess.execute(stmt).scalars().all())
 
         changed: list[VirtualDevice] = []
