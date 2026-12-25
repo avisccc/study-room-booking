@@ -1,0 +1,11 @@
+test_checkin_at_end (test_checkin_boundary.HumanCheckInTest.test_checkin_at_end) ... ok
+test_checkin_at_start (test_checkin_boundary.HumanCheckInTest.test_checkin_at_start) ... ok
+test_checkin_mid_window (test_checkin_boundary.HumanCheckInTest.test_checkin_mid_window) ... ok
+test_checkin_near_end (test_checkin_boundary.HumanCheckInTest.test_checkin_near_end) ... ok
+test_early_checkin (test_checkin_boundary.HumanCheckInTest.test_early_checkin) ... ok
+test_late_checkin (test_checkin_boundary.HumanCheckInTest.test_late_checkin) ... ok
+
+----------------------------------------------------------------------
+Ran 6 tests in 0.001s
+
+OK
