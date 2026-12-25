@@ -2,6 +2,7 @@
 
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
+from datetime import timedelta
 from threading import Barrier
 
 import pytest
@@ -10,7 +11,7 @@ from sqlalchemy import select
 from app.extensions import db
 from app.models import (
     Booking, BookingStatus, LibrarianAuditLog, NotificationRecord, NotificationStatus, PenaltyPointItem,
-    PointAdjustmentLog, VirtualDevice,
+    PointAdjustmentLog, SuspensionRecord, VirtualDevice,
 )
 from app.services.notification_service import MockMailTransport
 
@@ -199,6 +200,73 @@ def test_not04_mail_failure_keeps_booking_and_retry_reuses_record(system):
     assert lib.post(RETRY, {"notification_ids": [failed["id"]]}).json["count"] == 0
     assert system.snapshot() == before
     assert system.rows(Booking)[0]["status"] == BookingStatus.BOOKED
+
+
+def test_pen05_page_shows_recovered_points_and_own_suspension(system):
+    """PEN-05（FR-35）：a 有 1 點、b 停權中、c 有一點已滿 7 天應恢復。"""
+    now = system.at(9)
+    day = timedelta(days=1)
+    system.add(
+        PenaltyPointItem(student_id="a", occurred_at=now - day),
+        *[PenaltyPointItem(student_id="b", occurred_at=now - day) for _ in range(3)],
+        SuspensionRecord(student_id="b", start_at=now - day, end_at=now + 6 * day, reason="乙的停權"),
+        *[PenaltyPointItem(student_id="c", occurred_at=now - days * day) for days in (8, 2)],
+    )
+    for actor, points, suspended in [("a", 1, False), ("b", 3, True), ("c", 1, False)]:
+        browser = system.login(actor)
+        forged = {"student_db_id": "b", "student_id": "no-b"}
+        page = browser.get("/student/penalties", query_string=forged).text
+        assert f"{points} 點" in page
+        assert ("停權中（至 2026-12-30 09:00）" in page) is suspended
+        assert ("乙的停權" in page) is suspended
+        data = browser.get("/api/student/penalties", query_string=forged).json
+        assert (data["student_db_id"], data["current_points"], data["is_suspended"]) == (actor, points, suspended)
+
+
+@pytest.mark.parametrize("ending", ["early", "no_show"])
+def test_dev01_dev02_dev03_only_checked_in_requester_controls_the_room(system, ending):
+    """DEV-01～03（FR-45～47）：mine 在 r1，另一房 r2 的設備不受影響。"""
+    system.book("mine", (10, 12), members=["b"])
+    owner, member, lib = system.login("a"), system.login("b"), system.login("lib")
+    activate = BOOK + "/mine/devices/activate"
+
+    def device(room):
+        shown, = owner.get("/api/devices", query_string={"room_id": room}).json["devices"]
+        return shown
+
+    other = device("r2")
+    system.at(10, 5)
+    before = system.snapshot()
+    assert owner.post(activate).status_code == 409  # 尚未報到
+    assert system.snapshot() == before
+    if ending == "early":
+        assert lib.post(QUERY + "/mine/check-in").status_code == 200
+        before = system.snapshot()
+        assert member.post(activate).status_code == 404
+        assert system.snapshot() == before
+        assert owner.post(activate).status_code == 200
+        assert device("r1")["is_activated"] and device("r1")["last_control_action"] == "ACTIVATE"
+        page = owner.get("/devices", query_string={"room_id": "r1"}).text
+        assert "開啟中" in page and "R102" not in page
+        now = system.at(11)
+        assert lib.post(QUERY + "/mine/complete-early").status_code == 200
+    else:
+        turn_on_devices(system)
+        other = device("r2")
+        now = system.at(10, 11)
+        look_up(lib)
+
+    booking, = system.rows(Booking)
+    assert booking["status"].value == ("COMPLETED" if ending == "early" else "NO_SHOW")
+    closed, = system.rows(VirtualDevice, room_id="r1")
+    assert not closed["is_activated"] and closed["updated_at"] == now.replace(tzinfo=None)
+    assert ("提前結束" if ending == "early" else "未報到") in closed["trigger_reason"]
+    before = system.snapshot()
+    system.at(11, 30)
+    for _ in range(2):
+        look_up(lib)
+    assert owner.post(activate).status_code == 409
+    assert system.snapshot() == before and device("r2") == other
 
 
 # ==================== 重複觸發 ====================

@@ -12,6 +12,7 @@ from app.models import (
 )
 
 BOOK = "/student/api/bookings"
+WAIT = "/student/api/waitlist"
 ROOMS = "/api/librarian/rooms"
 QUERY = "/api/librarian/bookings"
 DATA = {"room_id": "r1", "date": "2026-12-24", "start": 10, "end": 12}
@@ -503,6 +504,53 @@ def test_wl01_wl02_queue_is_processed_in_join_order(system):
     assert system.login("b").post(f"{BOOK}/{first}/cancel").status_code == 200
     assert system.rows(WaitlistEntry, id="overlap")[0]["status"].value == "PROMOTED"
     assert booked() == expected(("e", 11, 13), ("e", 13, 14), ("b", 18, 20))
+
+
+def test_wl03_join_only_on_real_overlap_and_uses_no_quota(system):
+    """WL-03（FR-26）"""
+    system.book("busy", (10, 12), actor="b")
+    student = system.login("a")
+    before = system.snapshot()
+    # 僅前端點相鄰、僅後端點相鄰、完全無衝突、其他房間。
+    for changes in ({"start": 8, "end": 10}, {"start": 12, "end": 14}, {"start": 14, "end": 16}, {"room_id": "r2"}):
+        denied = student.post(WAIT, dict(DATA, agree_to_waitlist=True, **changes))
+        assert denied.status_code == 409, changes
+    assert system.snapshot() == before
+    joined = student.post(WAIT, dict(DATA, start=11, end=13, agree_to_waitlist=True))
+    assert joined.status_code == 201 and joined.json["status"] == "WAITING"
+
+    # 不占房間：候補涵蓋的 12–13 仍可由他人預約。
+    assert free_rooms(student, 12, 13)["r1"]
+    assert system.login("c").post(BOOK, dict(DATA, start=12, end=13)).status_code == 201
+    # 不占時數：同日仍可預約滿 8 小時。
+    for start in (14, 18):
+        assert student.post(BOOK, dict(DATA, room_id="r2", start=start, end=start + 4)).status_code == 201
+    # 不占筆數：仍可達到 10 筆。
+    for day in range(1, 8):
+        system.book(f"day{day}", (24 * day + 10, 24 * day + 11), room="r3")
+    later = dict(DATA, date="2026-12-31", start=12, end=14, room_id="r3")
+    assert student.post(BOOK, later).status_code == 201
+    eleventh = student.post(BOOK, dict(later, start=14, end=16))
+    assert eleventh.status_code == 409 and "10 筆" in eleventh.json["error"]
+
+
+def test_wl04_withdraw_own_only_and_never_promoted(system):
+    """WL-04（FR-29）"""
+    system.book("busy", (10, 12), actor="b")
+    student = system.login("a")
+    key = student.post(WAIT, dict(DATA, agree_to_waitlist=True)).json["id"]
+    before = system.snapshot()
+    for actor in ("b", "c"):
+        assert system.login(actor).post(f"{WAIT}/{key}/withdraw").status_code == 404
+    assert system.snapshot() == before
+
+    assert student.post(f"{WAIT}/{key}/withdraw").status_code == 200
+    assert student.post(f"{WAIT}/{key}/withdraw").status_code == 409
+    assert system.login("b").post(f"{BOOK}/busy/cancel").status_code == 200
+    entry, = system.rows(WaitlistEntry)
+    assert entry["id"] == key and entry["status"].value == "WITHDRAWN"
+    assert system.rows(Booking, requester_id="a") == []
+    assert [(r["id"], r["status"]) for r in student.get("/student/api/records").json["records"]] == [(key, "WITHDRAWN")]
 
 
 # ==================== 4 補算範圍 ====================

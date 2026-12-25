@@ -22,7 +22,7 @@
 | AUTH-07 | FR-02、FR-09、NFR-01 | 學生 A 以自己的 Session 查詢／修改學生 B 的預約、邀請、候補或點數。 | 服務端依擁有者拒絕；A 的「我的紀錄」不含 B 私人資料。 | 自動測試：test_student_bookings.py::test_other_students_cannot_operate_even_as_members，通過<br>自動測試：test_student_invitations.py::test_reply_requires_owner_csrf_and_valid_input，通過<br>自動測試：test_student_waitlist.py::test_owner_only_and_csrf，通過<br>自動測試：test_student_points.py::test_fifo_recovery_is_private_and_dispatched_once，通過<br>自動測試：test_plan_auth.py::test_auth07_student_cannot_read_or_change_another_students_data，通過 | 通過 |
 | AUTH-08 | FR-49、NFR-12 | 共用館員帳號完成各類管理操作並查稽核。 | 每個成功操作保存時間、類型及目標；失敗操作不假記成功；紀錄只指向共用帳號。 | 自動測試：test_plan_auth.py::test_auth08_each_success_is_audited_and_failures_are_not，通過<br>自動測試：test_plan_auth.py::test_auth08_page_forms_are_audited_and_failures_are_not，通過<br>判定說明：需求未要求系統內的查看頁面，組內將「可查看」解釋為可由資料庫查詢 | 通過 |
 | AUTH-09 | NFR-01 | 對登入、登出及任一狀態變更 POST 移除或竄改 CSRF token。 | 請求被拒絕，Session／業務資料不變。 | 自動測試：test_student_bookings.py::test_writes_require_csrf，通過<br>自動測試：test_plan_auth.py::test_auth09_login_and_logout_require_valid_csrf，通過<br>自動測試：test_plan_auth.py::test_auth09_state_changes_require_valid_csrf，通過 | 通過 |
-| AUTH-10 | NFR-01 | 檢查資料庫帳號欄位、repo 與部署設定。 | 資料庫不含明文密碼；repo 不含正式帳密、Session 金鑰或 DB 連線字串。 | 自動測試：test_auth_routes.py::test_production_requires_secret_key，通過<br>自動測試：test_plan_auth.py::test_auth10_seed_stores_only_password_hashes，通過<br>自動測試：test_plan_auth.py::test_auth10_tracked_files_contain_no_credentials，通過<br>Git 歷史掃描（2026-12-25，本機可見的全部分支）：未發現正式密碼、金鑰或資料庫連線字串，只有測試值、範例文字與本機示範腳本的密碼<br>尚缺：Vercel 部署設定未檢查（待人工） | 待測 |
+| AUTH-10 | NFR-01 | 檢查資料庫帳號欄位、repo 與部署設定。 | 資料庫不含明文密碼；repo 不含正式帳密、Session 金鑰或 DB 連線字串。 | 自動測試：test_auth_routes.py::test_production_requires_secret_key，通過<br>自動測試：test_plan_auth.py::test_auth10_seed_stores_only_password_hashes，通過<br>自動測試：test_plan_auth.py::test_auth10_tracked_files_contain_no_credentials，通過<br>Git 歷史掃描（2026-12-25，本機可見的全部分支）：未發現正式密碼、金鑰或資料庫連線字串，只有測試值、範例文字與本機示範腳本的密碼<br>尚缺：Vercel 部署設定未檢查。原因：需由有權限的組員登入 Vercel 人工確認 | 待測 |
 
 ## 3 預約、邀請與候補邊界
 
@@ -59,13 +59,13 @@
 | 測試編號 | 需求 | 驗證方式 | 實際結果 | 通過? |
 |---|---|---|---|---|
 | NFR-03 | NFR-03 | 以 50 名學生、10 間房、累積 1,000 筆不同狀態預約抽查正確性。 | 自動測試：test_plan_dataset.py::test_nfr03_queries_rules_and_management_stay_correct，通過<br>以 SQLite 與本機 PostgreSQL 17.12（免安裝版）各執行一次，資料量為 50 名學生、10 間房、1,000 筆預約 | 通過 |
-| NFR-04 | NFR-04 | 以實際手機與電腦瀏覽器完成登入、查房、預約、報到及館員管理。 | 待測 | 待測 |
-| NFR-05 | NFR-05 | 測試者檢查登入錯誤、必要控制項及操作回饋是否可理解。 | 待測 | 待測 |
-| NFR-07 | NFR-07 | 記錄 100 筆各類操作，包含網路中斷／恢復。 | 待測；非預期錯誤門檻 ≤1 筆 | 待測 |
+| NFR-04 | NFR-04 | 以實際手機與電腦瀏覽器完成登入、查房、預約、報到及館員管理。 | 未執行。原因：需以實際手機與電腦操作部署網站，自動測試無法代替 | 待測 |
+| NFR-05 | NFR-05 | 測試者檢查登入錯誤、必要控制項及操作回饋是否可理解。 | 未執行。原因：需由測試者以實際電腦與手機檢查畫面、控制項與提示是否可理解 | 待測 |
+| NFR-07 | NFR-07 | 記錄 100 筆各類操作，包含網路中斷／恢復。 | 未執行；非預期錯誤門檻 ≤1 筆。原因：需在部署的公開測試環境記錄 100 筆操作，並包含網路中斷與恢復 | 待測 |
 | NFR-08 | NFR-08 | 執行同房同時段平行競爭並保存結果。 | 自動測試：test_booking_concurrency.py::test_two_requests_compete_for_one_remaining_booking，通過<br>自動測試：test_plan_bookings.py::test_bk06_five_students_compete_for_the_same_slot，通過<br>並發測試環境：本機 PostgreSQL 17.12（免安裝版）；五人同時送出、共 3 個時段，每個時段只有一筆成立，其餘皆回覆「占用」且無殘留資料；另外重複執行 3 次均通過<br>測試輸出（2026-12-25，commit 57b6707）：38 項通過，見 [test-results/nfr-08-concurrency.md](./test-results/nfr-08-concurrency.md) | 通過 |
-| NFR-09 | NFR-09 | 在 NFR-03 資料量下量測查詢及核心寫入 P95。 | 待測 | 待測 |
-| NFR-10 | NFR-10 | 從說明重建／部署 Flask，確認連接瀑布組 Neon 且不依賴敏捷組。 | 待測 | 待測 |
-| NFR-11 | NFR-11 | 測試前先記錄時限，再邀請未參與開發者完成學生預約與館員報到。 | 待測；時限待人工預先記錄 | 待測 |
+| NFR-09 | NFR-09 | 在 NFR-03 資料量下量測查詢及核心寫入 P95。 | 未執行。原因：組內決定暫不量測，尚無量測腳本，也沒有 P95 數據 | 待測 |
+| NFR-10 | NFR-10 | 從說明重建／部署 Flask，確認連接瀑布組 Neon 且不依賴敏捷組。 | 部分執行（2026-12-25）：依 `waterfall/app/README.md` 草稿，以全新虛擬環境與本機 PostgreSQL 17.12 完成安裝、遷移、建立測試資料、啟動與學生／館員登入<br>尚缺：README 待 C 審查；未從說明實際部署至 Vercel，也未確認連接瀑布組 Neon 且與敏捷組隔離 | 待測 |
+| NFR-11 | NFR-11 | 測試前先記錄時限，再邀請未參與開發者完成學生預約與館員報到。 | 未執行。原因：時限尚未預先記錄，且需邀請未參與開發者操作 | 待測 |
 
 ## 6 補充功能測試
 
@@ -85,24 +85,24 @@
 
 | 測試編號 | 需求 | 步驟 | 預期結果 | 實際結果 | 通過? |
 |---|---|---|---|---|---|
-| BK-08 | FR-12 | 分別送出 10:00–11:00、10:00–14:00、10:30–11:30、10:00–11:30、10:00–15:00（介面選不到者以 API 送出）。 | 前兩筆符合時長規則；後三筆拒絕且不建立預約。 | 自動測試：test_plan_bookings.py::test_bk08_whole_hours_and_duration，通過 | 待測 |
-| BK-09 | FR-17 | 分別預約已過去的時段、開放時間外的時段、部分超出開放時間的時段，以及合法的未來時段。 | 前三者拒絕；合法時段成立。 | 自動測試：test_plan_bookings.py::test_bk09_future_and_fully_within_opening_hours，通過 | 待測 |
-| BK-10 | FR-20 | 對已取消的預約再次修改及取消；對已報到的預約再次報到；查看紀錄。 | 不合法的狀態轉換均拒絕；每筆只有一種狀態，並保留變動時間與原因。 | 自動測試：test_plan_bookings.py::test_bk10_invalid_transitions_keep_status_time_and_reason，通過 | 待測 |
-| INV-04 | FR-25 | 在 4 人房分別邀請 3 人與 4 人；另在邀請待確認期間由館員把容量縮小到不足，再讓全員接受。 | 邀請 3 人可送出、4 人立即拒絕；容量不足時不成立預約，並保留原因。 | 自動測試：test_plan_bookings.py::test_inv04_capacity_checked_on_invite_and_on_final_acceptance，通過 | 待測 |
-| WL-03 | FR-26 | 對重疊時段、僅端點相鄰的時段及無衝突時段申請候補。 | 只有實際重疊時可加入；候補不占房間、每日時數與有效筆數。 | 自動測試：test_waitlist_service.py::test_positive_overlap_keeps_entire_slot_and_does_not_occupy，通過<br>自動測試：test_waitlist_service.py::test_join_requires_consent_valid_slot_and_active_overlap，通過<br>自動測試：test_availability_policy.py::test_waiting_and_participation_do_not_consume_personal_quota，通過 | 待測 |
-| WL-04 | FR-29 | 學生退出自己的候補；另一學生嘗試退出他人的候補；之後取消原預約。 | 自己的候補變為「已退出」並保留歷史；他人操作被拒；已退出者不會被遞補。 | 自動測試：test_student_waitlist.py::test_search_preview_join_withdraw_history_and_no_promotion，通過<br>自動測試：test_student_waitlist.py::test_owner_only_and_csrf，通過 | 待測 |
+| BK-08 | FR-12 | 分別送出 10:00–11:00、10:00–14:00、10:30–11:30、10:00–11:30、10:00–15:00（介面選不到者以 API 送出）。 | 前兩筆符合時長規則；後三筆拒絕且不建立預約。 | 自動測試：test_plan_bookings.py::test_bk08_whole_hours_and_duration，通過 | 通過 |
+| BK-09 | FR-17 | 分別預約已過去的時段、開放時間外的時段、部分超出開放時間的時段，以及合法的未來時段。 | 前三者拒絕；合法時段成立。 | 自動測試：test_plan_bookings.py::test_bk09_future_and_fully_within_opening_hours，通過 | 通過 |
+| BK-10 | FR-20 | 對已取消的預約再次修改及取消；對已報到的預約再次報到；查看紀錄。 | 不合法的狀態轉換均拒絕；每筆只有一種狀態，並保留變動時間與原因。 | 自動測試：test_plan_bookings.py::test_bk10_invalid_transitions_keep_status_time_and_reason，通過 | 通過 |
+| INV-04 | FR-25 | 在 4 人房分別邀請 3 人與 4 人；另在邀請待確認期間由館員把容量縮小到不足，再讓全員接受。 | 邀請 3 人可送出、4 人立即拒絕；容量不足時不成立預約，並保留原因。 | 自動測試：test_plan_bookings.py::test_inv04_capacity_checked_on_invite_and_on_final_acceptance，通過 | 通過 |
+| WL-03 | FR-26 | 對重疊時段、僅端點相鄰的時段及無衝突時段申請候補。 | 只有實際重疊時可加入；候補不占房間、每日時數與有效筆數。 | 自動測試：test_waitlist_service.py::test_positive_overlap_keeps_entire_slot_and_does_not_occupy，通過<br>自動測試：test_waitlist_service.py::test_join_requires_consent_valid_slot_and_active_overlap，通過<br>自動測試：test_availability_policy.py::test_waiting_and_participation_do_not_consume_personal_quota，通過<br>自動測試：test_plan_bookings.py::test_wl03_join_only_on_real_overlap_and_uses_no_quota，通過（SQLite 與本機 PostgreSQL 17.12 皆通過） | 通過 |
+| WL-04 | FR-29 | 學生退出自己的候補；另一學生嘗試退出他人的候補；之後取消原預約。 | 自己的候補變為「已退出」並保留歷史；他人操作被拒；已退出者不會被遞補。 | 自動測試：test_student_waitlist.py::test_search_preview_join_withdraw_history_and_no_promotion，通過<br>自動測試：test_student_waitlist.py::test_owner_only_and_csrf，通過<br>自動測試：test_plan_bookings.py::test_wl04_withdraw_own_only_and_never_promoted，通過（SQLite 與本機 PostgreSQL 17.12 皆通過） | 通過 |
 
 ### 6.3 報到、點數、通知與設備
 
 | 測試編號 | 需求 | 步驟 | 預期結果 | 實際結果 | 通過? |
 |---|---|---|---|---|---|
-| CI-01 | FR-32 | （需時間配合）分別於開始前、開始後、恰好 +10 分鐘及超過 +10 分鐘辦理報到；報到後再報到一次。 | 開始起至恰好 +10 分鐘可報到並記錄時間；其餘及重複報到均拒絕。 | 自動測試：test_plan_lifecycle.py::test_ci01_check_in_window_and_only_once，通過 | 待測 |
-| CI-02 | FR-34 | （需時間配合）館員提前結束一筆已報到預約；另一筆待結束時間過後由館員查詢觸發。 | 兩筆都變為「已完成」且只完成一次；設備關閉，之後不得再啟用。 | 自動測試：test_plan_lifecycle.py::test_ci02_finish_once_and_devices_stay_off，通過 | 待測 |
-| PEN-05 | FR-35 | 以有點數、停權中、有到期應恢復點數的學生分別查看點數頁。 | 顯示補算後的有效點數；停權者顯示停權狀態與結束時間；只看得到自己的資料。 | 自動測試：test_student_points.py::test_points_match_booking_eligibility，通過<br>自動測試：test_student_points.py::test_fifo_recovery_is_private_and_dispatched_once，通過 | 待測 |
+| CI-01 | FR-32 | （需時間配合）分別於開始前、開始後、恰好 +10 分鐘及超過 +10 分鐘辦理報到；報到後再報到一次。 | 開始起至恰好 +10 分鐘可報到並記錄時間；其餘及重複報到均拒絕。 | 自動測試：test_plan_lifecycle.py::test_ci01_check_in_window_and_only_once，通過 | 通過 |
+| CI-02 | FR-34 | （需時間配合）館員提前結束一筆已報到預約；另一筆待結束時間過後由館員查詢觸發。 | 兩筆都變為「已完成」且只完成一次；設備關閉，之後不得再啟用。 | 自動測試：test_plan_lifecycle.py::test_ci02_finish_once_and_devices_stay_off，通過 | 通過 |
+| PEN-05 | FR-35 | 以有點數、停權中、有到期應恢復點數的學生分別查看點數頁。 | 顯示補算後的有效點數；停權者顯示停權狀態與結束時間；只看得到自己的資料。 | 自動測試：test_student_points.py::test_points_match_booking_eligibility，通過<br>自動測試：test_student_points.py::test_fifo_recovery_is_private_and_dispatched_once，通過<br>自動測試：test_plan_lifecycle.py::test_pen05_page_shows_recovered_points_and_own_suspension，通過（SQLite 與本機 PostgreSQL 17.12 皆通過） | 通過 |
 | PEN-06 | FR-36 | 館員對學生加 1 點、減 1 點；再嘗試不填原因、輸入小數、減去超過現有的點數。 | 加減成功並記錄前後點數、差額、時間與原因；後三者拒絕且點數不變。 | 自動測試：test_plan_lifecycle.py::test_pen06_adjust_logs_and_invalid_input_rejected，通過<br>並發測試（2026-12-25，本機 PostgreSQL 17.12，修正前）：失敗。只有 1 點時同時各減 1 點，20 次有 19 次出錯。原因：未鎖定資料列<br>重測（2026-12-25，已於 commit ab63e38 修正）：test_lock_concurrency.py::test_points_and_suspension[deduct_last_point]，通過<br>重測環境：本機 PostgreSQL 17.12，每種情境重複 20 次，0 次出錯、0 次死結 | 通過 |
-| NOT-02 | FR-41 | 依序完成預約成立、修改、取消、邀請、全員接受、拒絕，再查看相關學生的通知。 | 各事件的收件人與類型正確；同一次全員接受不重複發送成功通知。 | 自動測試：test_plan_lifecycle.py::test_not02_each_event_notifies_the_right_people_once，通過 | 待測 |
-| NOT-03 | FR-42 | （需時間配合）在距開始 ≤30 分鐘及距結束 ≤10 分鐘時，由館員查詢相關預約，並重複查詢一次。 | 只有預約者收到提醒，每種最多一次；已開始不發開始提醒，已結束不發結束提醒。 | 自動測試：test_plan_lifecycle.py::test_not03_reminder_window_requester_only_and_once，通過 | 待測 |
+| NOT-02 | FR-41 | 依序完成預約成立、修改、取消、邀請、全員接受、拒絕，再查看相關學生的通知。 | 各事件的收件人與類型正確；同一次全員接受不重複發送成功通知。 | 自動測試：test_plan_lifecycle.py::test_not02_each_event_notifies_the_right_people_once，通過 | 通過 |
+| NOT-03 | FR-42 | （需時間配合）在距開始 ≤30 分鐘及距結束 ≤10 分鐘時，由館員查詢相關預約，並重複查詢一次。 | 只有預約者收到提醒，每種最多一次；已開始不發開始提醒，已結束不發結束提醒。 | 自動測試：test_plan_lifecycle.py::test_not03_reminder_window_requester_only_and_once，通過 | 通過 |
 | NOT-04 | FR-43 | 在非正式環境設定 `MOCK_MAIL_FORCE_FAIL=true` 後建立預約；改回 `false` 後由館員重試。 | 預約仍成立而通知為失敗；重試後變成功並沿用原紀錄；成功者不再寄送。 | 自動測試：test_plan_lifecycle.py::test_not04_mail_failure_keeps_booking_and_retry_reuses_record，通過<br>並發測試（2026-12-25，本機 PostgreSQL 17.12，修正前）：失敗。同一筆失敗通知同時重試，20 次有 19 次重複寄送；以相反順序批次重試，20 次有 19 次出錯（死結）。原因：未鎖定資料列、批次加鎖順序不一致<br>重測（2026-12-25，已於 commit ab63e38 修正）：test_lock_concurrency.py::test_same_notice_is_sent_once，通過<br>重測（2026-12-25，已於 commit ab63e38 修正）：test_lock_concurrency.py::test_batches_in_opposite_order_do_not_deadlock，通過<br>重測環境：本機 PostgreSQL 17.12，每種情境重複 20 次，0 次出錯、0 次死結 | 通過 |
-| DEV-01 | FR-45 | （需時間配合）由主系統啟用設備後，開啟「虛擬設備」頁面。 | 該頁顯示對應房間設備的最新狀態與控制結果，其他房間不變。 | 自動測試：test_student_devices.py::test_check_in_activate_repeat_and_finish，通過 | 待測 |
-| DEV-02 | FR-46 | （需時間配合）分別以已報到的預約者、同筆參與者、尚未報到及已完成的預約者要求啟用設備。 | 只有已報到的預約者在有效期間內可啟用；其餘拒絕且設備狀態不變。 | 自動測試：test_student_devices.py::test_identity_and_untrusted_fields，通過<br>自動測試：test_student_devices.py::test_invalid_activation_never_changes_devices，通過<br>自動測試：test_student_devices.py::test_check_in_activate_repeat_and_finish，通過 | 待測 |
-| DEV-03 | FR-47 | （需時間配合）啟用設備後由館員提前結束；另讓一筆預約未到場；之後重複查詢。 | 對應設備處於關閉狀態，並保留原因與時間；重複查詢不產生重複關閉紀錄。 | 自動測試：test_student_devices.py::test_check_in_activate_repeat_and_finish，通過<br>自動測試：test_student_devices.py::test_no_show_rollback_then_retry_commits_only_target_once，通過<br>自動測試：test_device_service.py::test_device_toggle_and_no_duplicate_close，通過 | 待測 |
+| DEV-01 | FR-45 | （需時間配合）由主系統啟用設備後，開啟「虛擬設備」頁面。 | 該頁顯示對應房間設備的最新狀態與控制結果，其他房間不變。 | 自動測試：test_student_devices.py::test_check_in_activate_repeat_and_finish，通過<br>自動測試：test_plan_lifecycle.py::test_dev01_dev02_dev03_only_checked_in_requester_controls_the_room，通過（SQLite 與本機 PostgreSQL 17.12 皆通過） | 通過 |
+| DEV-02 | FR-46 | （需時間配合）分別以已報到的預約者、同筆參與者、尚未報到及已完成的預約者要求啟用設備。 | 只有已報到的預約者在有效期間內可啟用；其餘拒絕且設備狀態不變。 | 自動測試：test_student_devices.py::test_identity_and_untrusted_fields，通過<br>自動測試：test_student_devices.py::test_invalid_activation_never_changes_devices，通過<br>自動測試：test_student_devices.py::test_check_in_activate_repeat_and_finish，通過<br>自動測試：test_plan_lifecycle.py::test_dev01_dev02_dev03_only_checked_in_requester_controls_the_room，通過（SQLite 與本機 PostgreSQL 17.12 皆通過） | 通過 |
+| DEV-03 | FR-47 | （需時間配合）啟用設備後由館員提前結束；另讓一筆預約未到場；之後重複查詢。 | 對應設備處於關閉狀態，並保留原因與時間；重複查詢不產生重複關閉紀錄。 | 自動測試：test_student_devices.py::test_check_in_activate_repeat_and_finish，通過<br>自動測試：test_student_devices.py::test_no_show_rollback_then_retry_commits_only_target_once，通過<br>自動測試：test_device_service.py::test_device_toggle_and_no_duplicate_close，通過<br>自動測試：test_plan_lifecycle.py::test_dev01_dev02_dev03_only_checked_in_requester_controls_the_room，通過（SQLite 與本機 PostgreSQL 17.12 皆通過） | 通過 |
