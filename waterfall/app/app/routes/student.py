@@ -88,12 +88,17 @@ def unavailable(error):
 
 
 @contextmanager
-def student_operation(scope):
-    """同一交易先補算，再執行用例。只有提交成功的通知才能交給寄送服務。"""
+def student_operation(scope, **command_locks):
+    """同一交易先補算，再執行用例。只有提交成功的通知才能交給寄送服務。
+
+    用例須鎖定房間時，以 command_locks 傳入 lifecycle.lock_scopes 的對象，與補算一起依固定順序鎖定。
+    """
     session = db.session()
     ids = []
     try:
         if scope is not None:
+            if command_locks:
+                lifecycle.lock_scopes((scope,), now=g.now, session=session, **command_locks)
             # FR-42：開始與結束提醒只由館員查詢觸發。
             result = lifecycle.reconcile_bookings_in_scope(
                 scope, now=g.now, include_reminders=False, session=session
@@ -440,10 +445,16 @@ def booking_form(booking_id=None):
 
     room_id = values["room_id"]
     scope = _room_scope((room_id,), slot, requester_id=actor)
+    room_ids = {room_id, booking.room_id} if booking else {room_id}
     error = None
     can_waitlist = False
-    with student_operation(scope) as ids:
+    with student_operation(
+        scope, room_ids=room_ids, student_ids=(actor,), booking_ids=(booking_id,) if booking else (),
+    ) as ids:
         try:
+            if booking and booking.room_id not in room_ids:
+                # 等待鎖時原預約已換到其他房間，不得再追加房間鎖。
+                raise booking_service.BookingError("紀錄已變更，請重新查詢")
             if booking:
                 result = booking_service.modify_booking(
                     booking_id, actor, room_id, slot, now=g.now, session=db.session()
@@ -572,7 +583,7 @@ def join_waitlist():
         return _error(str(exc), 400)
 
     scope = _room_scope((room_id,), slot, requester_id=actor)
-    with student_operation(scope) as ids:
+    with student_operation(scope, room_ids=(room_id,), student_ids=(actor,)) as ids:
         if preview:
             check = AvailabilityPolicy.check(room_id, slot, actor, now=g.now, session=db.session())
             ids.extend(check.enqueued_notification_ids)

@@ -15,7 +15,6 @@ from app.models import (
     BookingStatus,
     InvitationStatus,
     Student,
-    StudyRoom,
     WaitlistEntry,
     WaitlistParticipant,
     WaitlistStatus,
@@ -23,6 +22,7 @@ from app.models import (
 from app.services import notification_service
 from app.services.availability_policy import AvailabilityPolicy
 from app.services.expiry_result import ExpiryResult
+from app.services.row_locks import lock_rooms, lock_students
 from app.services.time_slot import TimeSlot
 
 
@@ -109,13 +109,11 @@ def join_waitlist(
     if agree_to_waitlist is not True:
         raise WaitlistError("預約者未同意候補")
     # 鎖住一定存在的房間列，讓兩個首次加入的請求也能依序檢查重複。
-    room = session.scalar(
-        select(StudyRoom).where(StudyRoom.id == room_id)
-        .with_for_update().execution_options(populate_existing=True)
-    )
-    if room is None:
+    rooms = lock_rooms(session, (room_id,))
+    if not rooms:
         raise WaitlistError("找不到討論室")
-    if session.scalar(select(Student.id).where(Student.id == requester_id).with_for_update()) is None:
+    room = rooms[0]
+    if not lock_students(session, Student.id == requester_id):
         raise WaitlistError("找不到預約者")
     members = [] if application_id is None else _accepted_members(
         application_id, room_id, slot, requester_id, session
@@ -147,6 +145,36 @@ def join_waitlist(
     return WaitlistResult(entry, ids)
 
 
+def overdue_conditions(
+    *,
+    room_ids: Sequence[str] | None = None,
+    student_db_id: str | None = None,
+    waitlist_ids: Sequence[str] | None = None,
+    start_from: datetime | None = None,
+    start_to: datetime | None = None,
+    now: datetime,
+) -> list | None:
+    """範圍內已到開始時間的候補。未限定對象時回傳 None。"""
+    # now 已限定上界，只有上界而無下界或指定對象時不掃描整站歷史。
+    if room_ids is None and waitlist_ids is None and student_db_id is None and start_from is None:
+        return None
+    conditions = [WaitlistEntry.status == WaitlistStatus.WAITING, WaitlistEntry.start_time <= now]
+    if room_ids is not None:
+        conditions.append(WaitlistEntry.room_id.in_(room_ids))
+    if waitlist_ids is not None:
+        conditions.append(WaitlistEntry.id.in_(waitlist_ids))
+    if student_db_id is not None:
+        conditions.append(or_(
+            WaitlistEntry.requester_id == student_db_id,
+            WaitlistEntry.participants.any(WaitlistParticipant.student_id == student_db_id),
+        ))
+    if start_from is not None:
+        conditions.append(WaitlistEntry.start_time >= start_from)
+    if start_to is not None:
+        conditions.append(WaitlistEntry.start_time < start_to)
+    return conditions
+
+
 def expire_overdue_waitlist_entries(
     *,
     room_ids: Sequence[str] | None = None,
@@ -162,23 +190,12 @@ def expire_overdue_waitlist_entries(
     for bound in (start_from, start_to):
         if bound is not None:
             _require_utc(bound)
-    # now 已限定上界，只有上界而無下界或指定對象時不掃描整站歷史。
-    if room_ids is None and waitlist_ids is None and student_db_id is None and start_from is None:
+    conditions = overdue_conditions(
+        room_ids=room_ids, student_db_id=student_db_id, waitlist_ids=waitlist_ids,
+        start_from=start_from, start_to=start_to, now=now,
+    )
+    if conditions is None:
         return ExpiryResult([], [])
-    conditions = [WaitlistEntry.status == WaitlistStatus.WAITING, WaitlistEntry.start_time <= now]
-    if room_ids is not None:
-        conditions.append(WaitlistEntry.room_id.in_(room_ids))
-    if waitlist_ids is not None:
-        conditions.append(WaitlistEntry.id.in_(waitlist_ids))
-    if student_db_id is not None:
-        conditions.append(or_(
-            WaitlistEntry.requester_id == student_db_id,
-            WaitlistEntry.participants.any(WaitlistParticipant.student_id == student_db_id),
-        ))
-    if start_from is not None:
-        conditions.append(WaitlistEntry.start_time >= start_from)
-    if start_to is not None:
-        conditions.append(WaitlistEntry.start_time < start_to)
     entries = session.scalars(
         select(WaitlistEntry).where(*conditions).order_by(WaitlistEntry.id)
         .with_for_update().execution_options(populate_existing=True)

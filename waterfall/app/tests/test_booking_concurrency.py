@@ -35,13 +35,18 @@ def _track_device_locks(session, action):
         if not cursor.rowcount:
             return
         sql = " ".join(statement.split())
+        # 補算會先依序鎖定，後續步驟再次鎖定已持有的列不影響順序，只記錄首次取得。
         if "FOR UPDATE" in sql and ".virtual_devices " in sql:
             assert ".virtual_devices.name ASC," in sql and ".virtual_devices.id ASC" in sql
-            locks.append("devices")
+            kind = "devices"
         elif "FOR UPDATE" in sql and ".bookings " in sql:
-            locks.append("booking")
+            kind = "booking"
         elif action == "expiry" and sql.startswith("UPDATE ") and ".bookings SET " in sql:
-            locks.append("booking")
+            kind = "booking"
+        else:
+            return
+        if kind not in locks:
+            locks.append(kind)
 
     return locks
 

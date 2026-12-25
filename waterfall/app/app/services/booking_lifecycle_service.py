@@ -3,9 +3,10 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
+from collections.abc import Collection
 from typing import Sequence
 
-from sqlalchemy import and_, or_, select, update
+from sqlalchemy import ColumnElement, and_, or_, select, update
 from sqlalchemy.orm import Session, selectinload
 
 from app.extensions import db
@@ -16,6 +17,8 @@ from app.models import (
     BookingStatus,
     LibrarianActionType,
     LibrarianAuditLog,
+    Student,
+    VirtualDevice,
     WaitlistEntry,
 )
 from app.services.device_service import DeviceGateway, deactivate_room_devices_on_end_or_no_show
@@ -25,7 +28,8 @@ from app.services.penalty_service import (
     add_no_show_penalty_point,
     sync_student_penalties_and_suspension,
 )
-from app.services.waitlist_service import expire_overdue_waitlist_entries
+from app.services.row_locks import lock_rooms, lock_students
+from app.services.waitlist_service import expire_overdue_waitlist_entries, overdue_conditions
 from app.time_utils import CampusTime
 
 CHECK_IN_GRACE = timedelta(minutes=10)
@@ -149,6 +153,107 @@ def _build_booking_scope_filters(
     return filters
 
 
+def _overdue_bookings(current_now: datetime) -> ColumnElement[bool]:
+    """逾時未到場或已達結束時間的有效預約。"""
+    return or_(
+        and_(Booking.status == BookingStatus.BOOKED, Booking.start_time < current_now - CHECK_IN_GRACE),
+        and_(Booking.status == BookingStatus.CHECKED_IN, Booking.end_time <= current_now),
+    )
+
+
+def _needing_reminder(current_now: datetime) -> ColumnElement[bool]:
+    return or_(
+        and_(
+            Booking.status == BookingStatus.BOOKED,
+            Booking.start_time > current_now,
+            Booking.start_time <= current_now + START_REMINDER_WINDOW,
+        ),
+        and_(
+            Booking.status.in_((BookingStatus.BOOKED, BookingStatus.CHECKED_IN)),
+            Booking.end_time > current_now,
+            Booking.end_time <= current_now + END_REMINDER_WINDOW,
+        ),
+    )
+
+
+def _reconciles_waitlists(scope: ReconcileScope) -> bool:
+    """支援 waitlist_ids 搭配 booking_ids=() 或混合指定；未指定 waitlist_ids 且指定 booking_ids 時略過。"""
+    if scope.room_ids is not None and len(scope.room_ids) == 0:
+        return False
+    if scope.waitlist_ids is not None:
+        return len(scope.waitlist_ids) > 0
+    return scope.booking_ids is None and (
+        scope.room_ids is not None or scope.student_db_id is not None or scope.start_from is not None
+    )
+
+
+def lock_scopes(
+    scopes: Sequence[ReconcileScope],
+    *,
+    now: datetime,
+    session: Session,
+    include_reminders: bool = False,
+    room_ids: Collection[str] = (),
+    student_ids: Collection[str] = (),
+    booking_ids: Collection[str] = (),
+) -> frozenset[str]:
+    """
+    補算寫入前，依 row_locks 的固定順序一次鎖定全部範圍，回傳已鎖定的學生 ID。
+    同一交易補算後還要執行預約命令時，另以 room_ids、student_ids、booking_ids 傳入命令所需的對象，
+    否則命令會在持有學生鎖之後才鎖房間，與其他預約流程的順序相反。
+    """
+    students, bookings, waitlists, device_rooms = set(student_ids), set(booking_ids), set(), set()
+    for scope in scopes:
+        start_from = CampusTime.ensure_utc(scope.start_from) if scope.start_from is not None else None
+        start_to = CampusTime.ensure_utc(scope.start_to) if scope.start_to is not None else None
+        if scope.student_db_id is not None:
+            students.add(scope.student_db_id)
+        filters = _build_booking_scope_filters(scope, start_from, start_to)
+        if filters is not None:
+            overdue_pending = and_(
+                Booking.status == BookingStatus.PENDING_CONFIRMATION, Booking.start_time <= now
+            )
+            for key, room_id, requester_id, status in session.execute(
+                select(Booking.id, Booking.room_id, Booking.requester_id, Booking.status)
+                .where(*filters, or_(overdue_pending, _overdue_bookings(now)))
+            ):
+                bookings.add(key)
+                students.add(requester_id)
+                if status != BookingStatus.PENDING_CONFIRMATION:
+                    device_rooms.add(room_id)
+            if include_reminders:
+                students.update(session.scalars(
+                    select(Booking.requester_id).where(*filters, _needing_reminder(now))
+                ))
+        if _reconciles_waitlists(scope):
+            conditions = overdue_conditions(
+                room_ids=scope.room_ids, student_db_id=scope.student_db_id, waitlist_ids=scope.waitlist_ids,
+                start_from=start_from, start_to=start_to, now=now,
+            )
+            for key, requester_id in session.execute(
+                select(WaitlistEntry.id, WaitlistEntry.requester_id).where(*conditions)
+            ):
+                waitlists.add(key)
+                students.add(requester_id)
+
+    if room_ids:
+        lock_rooms(session, room_ids)
+    if students:
+        lock_students(session, Student.id.in_(students))
+    for ids, model, column, order in (
+        (bookings, Booking, Booking.id, (Booking.id,)),
+        (waitlists, WaitlistEntry, WaitlistEntry.id, (WaitlistEntry.id,)),
+        (device_rooms, VirtualDevice, VirtualDevice.room_id,
+         (VirtualDevice.room_id.asc(), VirtualDevice.name.asc(), VirtualDevice.id.asc())),
+    ):
+        if ids:
+            session.scalars(
+                select(model).where(column.in_(ids)).order_by(*order)
+                .with_for_update().execution_options(populate_existing=True)
+            ).all()
+    return frozenset(students)
+
+
 def _merge_reconcile_results(a: ReconcileResult, b: ReconcileResult) -> ReconcileResult:
     return ReconcileResult(
         expired_pending_ids=list(dict.fromkeys([*a.expired_pending_ids, *b.expired_pending_ids])),
@@ -221,6 +326,7 @@ def reconcile_bookings_in_scope(
     now: datetime | None = None,
     device_gateway: DeviceGateway | None = None,
     include_reminders: bool = False,
+    locked_student_ids: frozenset[str] | None = None,
     session: Session | None = None,
 ) -> ReconcileResult:
     """
@@ -231,6 +337,8 @@ def reconcile_bookings_in_scope(
     4. 範圍內候補失效（now >= start_time 之 WAITING -> EXPIRED；支援指定 waitlist_ids，不波及無關候補）
     5. 點數自動恢復與停權自然到期（不因既有 >=3 點重啟停權，且僅限本範圍相關學生）
     6. 必要提醒（開始 <=30 分鐘、結束 <=10 分鐘，僅預約者且去重；預設關閉，由館員查詢明確啟用）
+
+    呼叫端已用 lock_scopes 鎖定更大範圍時，須傳入其回傳的 locked_student_ids，避免再追加鎖定。
     """
     sess = _resolve_session(session)
     current_now = _resolve_now(now)
@@ -248,6 +356,11 @@ def reconcile_bookings_in_scope(
 
     if start_from is not None and start_to is not None and start_from >= start_to:
         return ReconcileResult([], [], [], [], [])
+
+    if locked_student_ids is None:
+        locked_student_ids = lock_scopes(
+            (scope,), now=current_now, session=sess, include_reminders=include_reminders
+        )
 
     expired_pending_ids: list[str] = []
     marked_no_show_ids: list[str] = []
@@ -282,23 +395,10 @@ def reconcile_bookings_in_scope(
     # 2. 其他到期預約狀態與設備同步（BOOKED 逾 +10 分鐘 -> NO_SHOW；CHECKED_IN 達 end_time -> COMPLETED）
     no_show_targets: list[tuple[str, str]] = []  # (requester_id, booking_id)
     if booking_filters is not None:
-        no_show_cutoff = current_now - CHECK_IN_GRACE
         due_bookings = list(
             sess.scalars(
                 select(Booking)
-                .where(
-                    *booking_filters,
-                    or_(
-                        and_(
-                            Booking.status == BookingStatus.BOOKED,
-                            Booking.start_time < no_show_cutoff,
-                        ),
-                        and_(
-                            Booking.status == BookingStatus.CHECKED_IN,
-                            Booking.end_time <= current_now,
-                        ),
-                    ),
-                )
+                .where(*booking_filters, _overdue_bookings(current_now))
                 .order_by(Booking.id.asc())
             ).all()
         )
@@ -357,7 +457,7 @@ def reconcile_bookings_in_scope(
                             session=sess,
                         )
 
-    # 3. 未到場記點與停權評估（依 (requester_id, booking_id) 排序避免 PG 死鎖）
+    # 3. 未到場記點與停權評估（學生已於 lock_scopes 依序鎖定）
     synced_in_step3: set[str] = set()
     for requester_id, booking_id in sorted(no_show_targets):
         ns_res = add_no_show_penalty_point(
@@ -369,22 +469,8 @@ def reconcile_bookings_in_scope(
         synced_in_step3.add(requester_id)
         enqueued_ids.extend(ns_res.enqueued_notification_ids)
 
-    # 4. 範圍內候補失效（支援 waitlist_ids 搭配 booking_ids=() 或混合指定；未指定 waitlist_ids 且指定 booking_ids 時略過）
-    empty_rooms = scope.room_ids is not None and len(scope.room_ids) == 0
-    empty_waitlists = scope.waitlist_ids is not None and len(scope.waitlist_ids) == 0
-    has_waitlist_target = (
-        scope.room_ids is not None
-        or scope.student_db_id is not None
-        or scope.waitlist_ids is not None
-        or start_from is not None
-    )
-    should_reconcile_waitlists = (
-        has_waitlist_target
-        and not empty_rooms
-        and not empty_waitlists
-        and (scope.waitlist_ids is not None or scope.booking_ids is None)
-    )
-    if should_reconcile_waitlists:
+    # 4. 範圍內候補失效
+    if _reconciles_waitlists(scope):
         exp_wl = expire_overdue_waitlist_entries(
             room_ids=scope.room_ids,
             student_db_id=scope.student_db_id,
@@ -405,26 +491,15 @@ def reconcile_bookings_in_scope(
     # 6a. 僅於明確啟用提醒（館員查詢）時查詢待提醒預約並納入步驟 5 補算名單（FR-42, FR-48）
     reminder_candidates: list[Booking] = []
     if include_reminders and booking_filters is not None:
-        start_upper = current_now + START_REMINDER_WINDOW
-        end_upper = current_now + END_REMINDER_WINDOW
+        # 鎖定後才新成立的預約留待下次查詢，不追加學生鎖。
         reminder_candidates = list(
             sess.scalars(
                 select(Booking)
                 .options(selectinload(Booking.room))
                 .where(
                     *booking_filters,
-                    or_(
-                        and_(
-                            Booking.status == BookingStatus.BOOKED,
-                            Booking.start_time > current_now,
-                            Booking.start_time <= start_upper,
-                        ),
-                        and_(
-                            Booking.status.in_((BookingStatus.BOOKED, BookingStatus.CHECKED_IN)),
-                            Booking.end_time > current_now,
-                            Booking.end_time <= end_upper,
-                        ),
-                    ),
+                    _needing_reminder(current_now),
+                    Booking.requester_id.in_(locked_student_ids),
                 )
                 .order_by(Booking.id.asc())
             ).all()
@@ -461,9 +536,7 @@ def _lock_booking(sess: Session, booking_id: str) -> Booking:
         .where(Booking.id == booking_id)
         .execution_options(populate_existing=True)
     )
-    if sess.get_bind(mapper=Booking).dialect.name == "postgresql":
-        stmt = stmt.with_for_update()
-    booking = sess.scalar(stmt)
+    booking = sess.scalar(stmt.with_for_update())
     if booking is None:
         raise BookingLifecycleError(404, "BOOKING_NOT_FOUND", "找不到指定的預約紀錄。")
     return booking
@@ -651,18 +724,7 @@ def query_bookings_for_librarian_with_notifications(
 
     if window_start is not None and window_end is not None:
         # 1) 依查詢區間與房間補算該範圍內的預約、候補與提醒
-        res_window = reconcile_bookings_in_scope(
-            ReconcileScope(
-                room_ids=room_filter,
-                start_from=window_start,
-                start_to=window_end,
-            ),
-            now=current_now,
-            device_gateway=device_gateway,
-            include_reminders=True,
-            session=sess,
-        )
-        reconcile_res = _merge_reconcile_results(reconcile_res, res_window)
+        scopes = [ReconcileScope(room_ids=room_filter, start_from=window_start, start_to=window_end)]
 
         # 2) 若有跨午夜（start_time < window_start 但結束時間落入本區間）的預約，也一併補算與提醒
         cross_ids = list(
@@ -674,14 +736,19 @@ def query_bookings_for_librarian_with_notifications(
             ).all()
         )
         if cross_ids:
-            res_cross = reconcile_bookings_in_scope(
-                ReconcileScope(room_ids=room_filter, booking_ids=tuple(cross_ids)),
+            scopes.append(ReconcileScope(room_ids=room_filter, booking_ids=tuple(cross_ids)))
+
+        # 兩段範圍屬同一交易，須先一起鎖定才能維持固定順序。
+        locked = lock_scopes(scopes, now=current_now, session=sess, include_reminders=True)
+        for scope in scopes:
+            reconcile_res = _merge_reconcile_results(reconcile_res, reconcile_bookings_in_scope(
+                scope,
                 now=current_now,
                 device_gateway=device_gateway,
                 include_reminders=True,
+                locked_student_ids=locked,
                 session=sess,
-            )
-            reconcile_res = _merge_reconcile_results(reconcile_res, res_cross)
+            ))
     elif cleaned_room_id is not None:
         reconcile_res = reconcile_bookings_in_scope(
             ReconcileScope(room_ids=(cleaned_room_id,)),
