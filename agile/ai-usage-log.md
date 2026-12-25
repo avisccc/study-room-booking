@@ -20,14 +20,14 @@
 | 12/22 | D、E | agile | ChatGPT | 將人工設計的報到案例轉為測試程式 | 接受 | 協助實作人工設計的測試情境 | 未計時 |
 | 12/22 | D、E | agile | ChatGPT | 比較人工設計與 AI 生成測試的品質 | 接受 | 比較測試偵測突變的能力 | 未計時 |
 | 12/22 | D、E | agile | ChatGPT | 修正 Windows 執行突變測試的編碼問題 | 否決初版，接受修正版 | 原程式未指定 UTF-8，修正後成功執行 | 未計時 |
-| 12/19 | hsichunyin | agile | ChatGPT | 智慧設備控制後端與前端實作 | 接受並修改 | 依現有預約架構整合並手動測試 | 未量化 |
-| 12/19 | hsichunyin | agile | ChatGPT | 設備權限與預約結束的自動化測試 | 接受 | 沿用團隊 unittest 與 db_fixture 架構 | 未量化 |
-| 12/19 | hsichunyin | agile | ChatGPT | PostgreSQL 相容性問題分析與修復 | 接受 | 使用兩種資料庫重新執行測試確認 | 未量化 |
-| 12/20 | hsichunyin | agile | ChatGPT | HTTP 權限測試與 UML 文件 | 接受並檢查 | 依實際程式流程補充測試及文件 | 未量化 |
-| 12/24 | hsichunyin | agile | ChatGPT | 智慧空間長期使用與設備數據分析 | 接受並驗證 | 延伸既有設備及預約紀錄 | 未量化 |
-| 12/24 | hsichunyin | agile | ChatGPT | 統計圖表、熱力圖及 CSV 匯出 | 接受 | 完成本機操作驗收 | 未量化 |
-| 12/24 | hsichunyin | agile | ChatGPT | 合成展示資料與分析功能自動化測試 | 接受並驗證 | SQLite 與 PostgreSQL 測試通過 | 未量化 |
-| 12/24 | hsichunyin | agile | ChatGPT | 多人邀請與候補功能實作 | 接受並驗證 | 沿用現有預約架構 | 未量化 |
-| 12/24 | hsichunyin | agile | ChatGPT | 通知中心及首頁操作改善 | 接受 | 本機網頁操作驗收 | 未量化 |
-| 12/24 | hsichunyin | agile | ChatGPT | 自動化測試及多人預約整合修正 | 接受並驗證 | SQLite 與 PostgreSQL 測試通過 | 未量化 |
-| 12/24 | hsichunyin | agile | ChatGPT | UML 循序圖及開發紀錄 | 接受 | 依實際實作及測試結果整理 | 未量化 |
+| 12/19 | D、E | agile | ChatGPT | 智慧設備控制後端與前端實作 | 接受並修改 | 依現有預約架構整合並手動測試 | 未量化 |
+| 12/19 | D、E | agile | ChatGPT | 設備權限與預約結束的自動化測試 | 接受 | 沿用團隊 unittest 與 db_fixture 架構 | 未量化 |
+| 12/19 | D、E | agile | ChatGPT | PostgreSQL 相容性問題分析與修復 | 接受 | 使用兩種資料庫重新執行測試確認 | 未量化 |
+| 12/20 | D、E | agile | ChatGPT | HTTP 權限測試與 UML 文件 | 接受並檢查 | 依實際程式流程補充測試及文件 | 未量化 |
+| 12/24 | D、E | agile | ChatGPT | 智慧空間長期使用與設備數據分析 | 接受並驗證 | 延伸既有設備及預約紀錄 | 未量化 |
+| 12/24 | D、E | agile | ChatGPT | 統計圖表、熱力圖及 CSV 匯出 | 接受 | 完成本機操作驗收 | 未量化 |
+| 12/24 | D、E | agile | ChatGPT | 合成展示資料與分析功能自動化測試 | 接受並驗證 | SQLite 與 PostgreSQL 測試通過 | 未量化 |
+| 12/24 | D、E | agile | ChatGPT | 多人邀請與候補功能實作 | 接受並驗證 | 沿用現有預約架構 | 未量化 |
+| 12/24 | D、E | agile | ChatGPT | 通知中心及首頁操作改善 | 接受 | 本機網頁操作驗收 | 未量化 |
+| 12/24 | D、E | agile | ChatGPT | 自動化測試及多人預約整合修正 | 接受並驗證 | SQLite 與 PostgreSQL 測試通過 | 未量化 |
+| 12/24 | D、E | agile | ChatGPT | UML 循序圖及開發紀錄 | 接受 | 依實際實作及測試結果整理 | 未量化 |
