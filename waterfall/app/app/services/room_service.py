@@ -18,6 +18,7 @@ from app.models import (
     StudyRoom,
     VirtualDevice,
 )
+from app.services.row_locks import lock_rooms
 from app.time_utils import CampusTime
 
 _ACTIVE_OCCUPYING_STATUSES = (BookingStatus.BOOKED, BookingStatus.CHECKED_IN)
@@ -83,13 +84,10 @@ def _as_utc(dt: datetime) -> datetime:
 
 
 def _lock_room_for_update(sess: Session, room_id: str) -> StudyRoom:
-    stmt = select(StudyRoom).where(StudyRoom.id == room_id)
-    if sess.bind is not None and sess.bind.dialect.name == "postgresql":
-        stmt = stmt.with_for_update()
-    room = sess.execute(stmt).scalar_one_or_none()
-    if room is None:
+    locked = lock_rooms(sess, (room_id,))
+    if not locked:
         raise RoomError(404, "ROOM_NOT_FOUND", "找不到指定的討論室。")
-    return room
+    return locked[0]
 
 
 def _normalize_tags(tags: Sequence[str] | None) -> list[str]:
@@ -212,6 +210,7 @@ def _get_effective_bookings_for_room(
             Booking.status.in_(_ACTIVE_OCCUPYING_STATUSES),
             Booking.end_time > now_utc,
         )
+        .execution_options(populate_existing=True)
     )
     return list(sess.execute(stmt).scalars().all())
 
@@ -529,7 +528,11 @@ def update_room_open_schedules(
         _validate_schedule_rule(rule)
 
     existing_rows = list(
-        sess.execute(select(RoomOpenSchedule).where(RoomOpenSchedule.room_id == room.id)).scalars().all()
+        sess.execute(
+            select(RoomOpenSchedule)
+            .where(RoomOpenSchedule.room_id == room.id)
+            .execution_options(populate_existing=True)
+        ).scalars().all()
     )
 
     updated_dows = {r.day_of_week for r in schedules if r.day_of_week is not None}

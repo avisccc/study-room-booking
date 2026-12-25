@@ -34,6 +34,7 @@ from app.services.availability_policy import (
     Violation,
     _booking_time,
 )
+from app.services.row_locks import lock_rooms, lock_students
 from app.services.time_slot import TimeSlot
 
 _Source = TypeVar("_Source", Booking, WaitlistEntry)
@@ -75,13 +76,7 @@ def _lock_resources(
     room_ids = {room_id}
     if original_room_id is not None:
         room_ids.add(original_room_id)
-    rooms = session.scalars(
-        select(StudyRoom)
-        .where(StudyRoom.id.in_(room_ids))
-        .order_by(StudyRoom.id)
-        .with_for_update()
-        .execution_options(populate_existing=True)
-    ).all()
+    rooms = lock_rooms(session, room_ids)
     if len(rooms) != len(room_ids):
         raise BookingError("找不到討論室", AvailabilityResult(frozenset({Violation.ROOM_UNAVAILABLE})))
     students = Student.id == requester_id
@@ -91,13 +86,7 @@ def _lock_resources(
             WaitlistEntry.room_id == room_id, WaitlistEntry.status == WaitlistStatus.WAITING
         )
         students = or_(students, Student.id.in_(waiting))
-    locked = session.scalars(
-        select(Student)
-        .where(students)
-        .order_by(Student.id)
-        .with_for_update()
-        .execution_options(populate_existing=True)
-    ).all()
+    locked = lock_students(session, students)
     if not any(student.id == requester_id for student in locked):
         raise BookingError("找不到預約者")
     return next(room for room in rooms if room.id == room_id)

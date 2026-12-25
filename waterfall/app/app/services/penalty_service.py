@@ -21,6 +21,7 @@ from app.models import (
     SuspensionRecord,
 )
 from app.services.notification_service import SendNotificationInput, enqueue_notification
+from app.services.row_locks import lock_students
 from app.time_utils import CampusTime
 
 SUSPENSION_THRESHOLD = 3
@@ -106,13 +107,10 @@ def _as_utc(dt: datetime) -> datetime:
 
 
 def _lock_student(sess: Session, student_db_id: str) -> Student:
-    stmt = select(Student).where(Student.id == student_db_id)
-    if sess.bind is not None and sess.bind.dialect.name == "postgresql":
-        stmt = stmt.with_for_update()
-    student = sess.execute(stmt).scalar_one_or_none()
-    if student is None:
+    locked = lock_students(sess, Student.id == student_db_id)
+    if not locked:
         raise PenaltyError(404, "STUDENT_NOT_FOUND", "找不到指定的學生資料。")
-    return student
+    return locked[0]
 
 
 def _get_active_point_items(sess: Session, student_db_id: str) -> list[PenaltyPointItem]:
@@ -123,6 +121,7 @@ def _get_active_point_items(sess: Session, student_db_id: str) -> list[PenaltyPo
             PenaltyPointItem.is_offset.is_(False),
         )
         .order_by(PenaltyPointItem.occurred_at.asc(), PenaltyPointItem.id.asc())
+        .execution_options(populate_existing=True)
     )
     return list(sess.execute(stmt).scalars().all())
 
@@ -135,6 +134,7 @@ def _get_active_suspensions(sess: Session, student_db_id: str) -> list[Suspensio
             SuspensionRecord.is_active.is_(True),
         )
         .order_by(SuspensionRecord.end_at.desc(), SuspensionRecord.created_at.desc())
+        .execution_options(populate_existing=True)
     )
     return list(sess.execute(stmt).scalars().all())
 

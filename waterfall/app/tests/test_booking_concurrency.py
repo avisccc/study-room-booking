@@ -3,19 +3,15 @@
 使用獨立連線及本次測試專屬的 schema，不讀取應用程式的 DATABASE_URL。
 """
 
-import os
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 from queue import Queue
 from threading import Barrier
 from time import monotonic, sleep
-from uuid import uuid4
 
 import pytest
-from sqlalchemy import create_engine, event, func, select, text
-from sqlalchemy.engine import make_url
+from sqlalchemy import event, func, select, text
 from sqlalchemy.orm import Session
-from sqlalchemy.schema import CreateSchema, DropSchema
 
 from app.extensions import db
 from app.models import (
@@ -30,35 +26,6 @@ from app.services.invitation_service import accept_invitation, create_pending_bo
 from app.services.waitlist_service import WaitlistError, join_waitlist
 
 
-@pytest.fixture
-def postgres(seed_booking_data):
-    raw = os.environ.get("WATERFALL_TEST_POSTGRES_URL")
-    if not raw:
-        pytest.skip("未指定隔離的 WATERFALL_TEST_POSTGRES_URL")
-    url = make_url(raw)
-    if url.get_backend_name() not in {"postgres", "postgresql"}:
-        pytest.fail("並行測試需要 PostgreSQL")
-    schema = f"test_booking_{uuid4().hex}"
-    engine = create_engine(
-        url.set(drivername="postgresql+psycopg"),
-        execution_options={"schema_translate_map": {None: schema}},
-        hide_parameters=True,
-    )
-    try:
-        with engine.begin() as connection:
-            connection.execute(CreateSchema(schema))
-            db.metadata.create_all(connection, checkfirst=False)
-        try:
-            with Session(engine) as session, session.begin():
-                seed_booking_data(session)
-            yield engine
-        finally:
-            with engine.begin() as connection:
-                connection.execute(DropSchema(schema, cascade=True))
-    finally:
-        engine.dispose()
-
-
 def _track_device_locks(session, action):
     locks = []
 
@@ -68,13 +35,18 @@ def _track_device_locks(session, action):
         if not cursor.rowcount:
             return
         sql = " ".join(statement.split())
+        # 補算會先依序鎖定，後續步驟再次鎖定已持有的列不影響順序，只記錄首次取得。
         if "FOR UPDATE" in sql and ".virtual_devices " in sql:
             assert ".virtual_devices.name ASC," in sql and ".virtual_devices.id ASC" in sql
-            locks.append("devices")
+            kind = "devices"
         elif "FOR UPDATE" in sql and ".bookings " in sql:
-            locks.append("booking")
+            kind = "booking"
         elif action == "expiry" and sql.startswith("UPDATE ") and ".bookings SET " in sql:
-            locks.append("booking")
+            kind = "booking"
+        else:
+            return
+        if kind not in locks:
+            locks.append(kind)
 
     return locks
 

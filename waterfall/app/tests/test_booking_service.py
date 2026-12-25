@@ -151,7 +151,7 @@ def test_cross_room_lock_order_in_postgresql_sql(session, slot, now):
     def capture_locks(state):
         if state.is_select:
             sql = str(state.statement.compile(dialect=postgresql.dialect()))
-            if "FOR UPDATE" in sql:
+            if "FOR UPDATE" in sql or "FOR NO KEY UPDATE" in sql:
                 locks.append(sql)
 
     modify_booking(booking.id, "a", "r1", slot(10, 12), now=now, session=session)

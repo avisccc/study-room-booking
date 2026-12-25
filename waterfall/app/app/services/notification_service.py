@@ -176,6 +176,18 @@ def enqueue_batch_notifications(
     return [enqueue_notification(p, now=current_now, session=session) for p in payloads]
 
 
+def _lock_notifications(sess: Session, notification_ids: Sequence[str]) -> dict[str, NotificationRecord]:
+    """依 ID 順序鎖定並重讀整批通知，避免重複寄送，以及兩批順序相反時互相等待。"""
+    records = sess.scalars(
+        select(NotificationRecord)
+        .where(NotificationRecord.id.in_(notification_ids))
+        .order_by(NotificationRecord.id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    return {record.id: record for record in records}
+
+
 def dispatch_notification(
     notification_id: str,
     *,
@@ -192,10 +204,7 @@ def dispatch_notification(
     current_now = _resolve_now(now)
     mailer = transport if transport is not None else MockMailTransport()
 
-    stmt = select(NotificationRecord).where(NotificationRecord.id == notification_id)
-    if sess.bind is not None and sess.bind.dialect.name == "postgresql":
-        stmt = stmt.with_for_update()
-    record = sess.execute(stmt).scalar_one_or_none()
+    record = _lock_notifications(sess, (notification_id,)).get(notification_id)
     if record is None:
         return SendResult(
             notification_id=notification_id,
@@ -248,6 +257,7 @@ def dispatch_notifications(
 ) -> list[SendResult]:
     """核心交易提交後批次模擬寄送通知（依 ID 去重保持順序）。"""
     mailer = transport if transport is not None else MockMailTransport()
+    _lock_notifications(_resolve_session(session), notification_ids)
     seen: set[str] = set()
     results: list[SendResult] = []
     for nid in notification_ids:
@@ -283,12 +293,10 @@ def retry_failed_notifications(
             seen.add(cleaned)
             unique_ids.append(cleaned)
 
+    locked = _lock_notifications(sess, unique_ids)
     processed: list[NotificationRecord] = []
     for nid in unique_ids:
-        stmt = select(NotificationRecord).where(NotificationRecord.id == nid)
-        if sess.bind is not None and sess.bind.dialect.name == "postgresql":
-            stmt = stmt.with_for_update()
-        record = sess.execute(stmt).scalar_one_or_none()
+        record = locked.get(nid)
         if record is None or record.status == NotificationStatus.SENT:
             continue
 
