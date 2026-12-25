@@ -1,0 +1,13 @@
+﻿boundary
+x_in_check_in_window__mutmut_1 killed return start <= now <= start + timedelta(minutes=10)
+x_in_check_in_window__mutmut_2 killed return start <= now <= start + timedelta(minutes=10)
+x_in_check_in_window__mutmut_3 killed return start <= now <= start + timedelta(minutes=10)
+x_in_check_in_window__mutmut_4 killed return start <= now <= start + timedelta(minutes=10)
+x_in_check_in_window__mutmut_5 killed return start <= now <= start + timedelta(minutes=10)
+x_in_check_in_window__mutmut_6 survived return start <= now <= start + timedelta(minutes=10)
+x_in_check_in_window__mutmut_7 killed return start < now <= start + timedelta(minutes=10)
+x_in_check_in_window__mutmut_8 killed return start <= now < start + timedelta(minutes=10)
+x_in_check_in_window__mutmut_9 killed return start <= now <= start - timedelta(minutes=10)
+x_in_check_in_window__mutmut_10 killed return start <= now <= start + timedelta(minutes=None)
+x_in_check_in_window__mutmut_11 killed return start <= now <= start + timedelta(minutes=11)
+10/11 = 90.91%

@@ -1,0 +1,1 @@
+Statement Coverage: 2/2 = 100.00%
