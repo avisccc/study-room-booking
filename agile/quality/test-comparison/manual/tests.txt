@@ -1,0 +1,7 @@
+test_fail (test_checkin_boundary.TestCheckIn.test_fail) ... ok
+test_pass (test_checkin_boundary.TestCheckIn.test_pass) ... ok
+
+----------------------------------------------------------------------
+Ran 2 tests in 0.000s
+
+OK
