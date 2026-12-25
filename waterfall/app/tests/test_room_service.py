@@ -181,3 +181,148 @@ def test_protect_active_bookings_on_shrink_schedule_and_deactivate(app_ctx) -> N
     deactivate_study_room(room.id, librarian_account_id=lib.id, now=now, session=db.session)
     db.session.commit()
     assert db.session.query(Booking).count() == 1
+
+@pytest.mark.parametrize(
+    "bad_fields",
+    [
+        {"day_of_week": 0, "open_hour": None, "close_hour": 22},
+        {"day_of_week": 0, "open_hour": 8, "close_hour": None},
+        {"day_of_week": 0, "open_hour": "8", "close_hour": 22},
+        {"day_of_week": 0, "open_hour": "abc", "close_hour": 22},
+        {"day_of_week": 0, "open_hour": 8, "close_hour": "22"},
+        {"day_of_week": 0, "open_hour": 8.5, "close_hour": 22},
+        {"day_of_week": 0, "open_hour": True, "close_hour": 22},
+        {"day_of_week": 0, "open_hour": 8, "close_hour": False},
+        {"day_of_week": "0", "open_hour": 8, "close_hour": 22},
+        {"day_of_week": True, "open_hour": 8, "close_hour": 22},
+        {"day_of_week": 1.5, "open_hour": 8, "close_hour": 22},
+    ],
+)
+def test_update_room_schedules_rejects_non_int_types_in_service(app_ctx, bad_fields: dict) -> None:
+    _, _, _, lib = app_ctx
+    now = datetime(2026, 12, 24, 0, 0, tzinfo=timezone.utc)
+    room = create_study_room("R301", 4, ["whiteboard"], librarian_account_id=lib.id, now=now, session=db.session)
+    update_room_open_schedules(
+        room.id,
+        [ScheduleRuleInput(day_of_week=0, open_hour=8, close_hour=22)],
+        librarian_account_id=lib.id,
+        now=now,
+        session=db.session,
+    )
+    db.session.commit()
+
+    before_schedules = [
+        r.schedules
+        for r in list_study_rooms(RoomFilter(include_inactive=True), session=db.session)
+        if r.id == room.id
+    ]
+    before_logs = db.session.query(LibrarianAuditLog).count()
+
+    rule = ScheduleRuleInput(
+        day_of_week=bad_fields["day_of_week"],
+        open_hour=bad_fields["open_hour"],
+        close_hour=bad_fields["close_hour"],
+    )
+    with pytest.raises(RoomError) as exc_info:
+        update_room_open_schedules(
+            room.id,
+            [rule],
+            librarian_account_id=lib.id,
+            now=now,
+            session=db.session,
+        )
+    assert exc_info.value.status_code == 400
+    assert db.session.query(LibrarianAuditLog).count() == before_logs
+    after_schedules = [
+        r.schedules
+        for r in list_study_rooms(RoomFilter(include_inactive=True), session=db.session)
+        if r.id == room.id
+    ]
+    assert after_schedules == before_schedules
+
+
+@pytest.fixture()
+def librarian_schedule_api():
+    app = create_app(
+        {
+            "TESTING": True,
+            "SQLALCHEMY_DATABASE_URI": "sqlite:///:memory:",
+            "WTF_CSRF_ENABLED": False,
+            "SECRET_KEY": "test-secret",
+        }
+    )
+    with app.app_context():
+        db.create_all()
+        lib = LibrarianAccount(username="librarian", password_hash=generate_password_hash("pw"))
+        db.session.add(lib)
+        db.session.commit()
+        now = datetime(2026, 12, 24, 0, 0, tzinfo=timezone.utc)
+        room = create_study_room("R302", 4, ["whiteboard"], librarian_account_id=lib.id, now=now, session=db.session)
+        update_room_open_schedules(
+            room.id,
+            [ScheduleRuleInput(day_of_week=0, open_hour=8, close_hour=22)],
+            librarian_account_id=lib.id,
+            now=now,
+            session=db.session,
+        )
+        db.session.commit()
+        room_id = room.id
+
+    client = app.test_client()
+    # 沿用 /login 表單欄位；若後續改過登入欄位或 CSRF 設定，對照 tests/test_bookings_routes.py 調整
+    login_resp = client.post(
+        "/login",
+        data={"role": "LIBRARIAN", "account": "librarian", "password": "pw"},
+    )
+    assert "waterfall_auth=" in " ".join(login_resp.headers.getlist("Set-Cookie")), login_resp.get_data(as_text=True)
+    yield app, client, room_id
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        [],
+        {"schedules": {}},
+        {"schedules": ["bad"]},
+        {"schedules": [{"day_of_week": 0, "close_hour": 22}]},
+        {"schedules": [{"day_of_week": 0, "open_hour": 8}]},
+        {"schedules": [{"day_of_week": 0, "open_hour": None, "close_hour": 22}]},
+        {"schedules": [{"day_of_week": 0, "open_hour": 8, "close_hour": None}]},
+        {"schedules": [{"day_of_week": 0, "open_hour": "8", "close_hour": 22}]},
+        {"schedules": [{"day_of_week": 0, "open_hour": "abc", "close_hour": 22}]},
+        {"schedules": [{"day_of_week": 0, "open_hour": 8, "close_hour": "22"}]},
+        {"schedules": [{"day_of_week": 0, "open_hour": 8.5, "close_hour": 22}]},
+        {"schedules": [{"day_of_week": 0, "open_hour": True, "close_hour": 22}]},
+        {"schedules": [{"day_of_week": 0, "open_hour": 8, "close_hour": False}]},
+        {"schedules": [{"day_of_week": "0", "open_hour": 8, "close_hour": 22}]},
+        {"schedules": [{"day_of_week": True, "open_hour": 8, "close_hour": 22}]},
+        {"schedules": [{"day_of_week": 1.5, "open_hour": 8, "close_hour": 22}]},
+        {"schedules": [{"day_of_week": 0, "open_hour": 8, "close_hour": 22, "specific_date": 20261225}]},
+        {"schedules": [], "clear_specific_dates": "2026-12-25"},
+        {"schedules": [], "clear_specific_dates": ["not-a-date"]},
+        {"schedules": [], "clear_specific_dates": [123]},
+    ],
+)
+def test_api_update_room_schedules_rejects_invalid_payloads(librarian_schedule_api, payload) -> None:
+    app, client, room_id = librarian_schedule_api
+    with app.app_context():
+        before_schedules = [
+            r.schedules
+            for r in list_study_rooms(RoomFilter(include_inactive=True), session=db.session)
+            if r.id == room_id
+        ]
+        before_logs = db.session.query(LibrarianAuditLog).count()
+
+    resp = client.put(f"/api/librarian/rooms/{room_id}/schedules", json=payload)
+    assert resp.status_code == 400
+    body = resp.get_json()
+    assert isinstance(body, dict) and body.get("error") and body.get("message")
+
+    with app.app_context():
+        assert db.session.query(LibrarianAuditLog).count() == before_logs
+        after_schedules = [
+            r.schedules
+            for r in list_study_rooms(RoomFilter(include_inactive=True), session=db.session)
+            if r.id == room_id
+        ]
+        assert after_schedules == before_schedules
