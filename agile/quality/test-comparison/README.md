@@ -22,3 +22,14 @@ Reproduce from agile/app (install coverage if necessary):
 - python ../quality/test-comparison/compare-mutations.py
 
 No general claim that AI is superior follows from this one small experiment. If the rubric requires tests written without AI implementation assistance, that requirement remains outstanding.
+
+## 新版人工測試紀錄（PR #74）
+
+由組員自行撰寫新版報到時間測試，包含正常、提早及逾時報到等六個案例。
+
+- 測試方法：2 個
+- 測試案例：6 個
+- 測試結果：全部通過
+- 函式敘述覆蓋率：100%
+- 突變分數：90.91%（10/11）
+- 相較原始測試提升 18.18 個百分點
