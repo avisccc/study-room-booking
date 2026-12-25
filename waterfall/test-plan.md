@@ -22,7 +22,7 @@
 | AUTH-07 | FR-02、FR-09、NFR-01 | 學生 A 以自己的 Session 查詢／修改學生 B 的預約、邀請、候補或點數。 | 服務端依擁有者拒絕；A 的「我的紀錄」不含 B 私人資料。 | 自動測試：test_student_bookings.py::test_other_students_cannot_operate_even_as_members，通過<br>自動測試：test_student_invitations.py::test_reply_requires_owner_csrf_and_valid_input，通過<br>自動測試：test_student_waitlist.py::test_owner_only_and_csrf，通過<br>自動測試：test_student_points.py::test_fifo_recovery_is_private_and_dispatched_once，通過<br>自動測試：test_plan_auth.py::test_auth07_student_cannot_read_or_change_another_students_data，通過 | 通過 |
 | AUTH-08 | FR-49、NFR-12 | 共用館員帳號完成各類管理操作並查稽核。 | 每個成功操作保存時間、類型及目標；失敗操作不假記成功；紀錄只指向共用帳號。 | 自動測試：test_plan_auth.py::test_auth08_each_success_is_audited_and_failures_are_not，通過<br>自動測試：test_plan_auth.py::test_auth08_page_forms_are_audited_and_failures_are_not，通過<br>判定說明：需求未要求系統內的查看頁面，組內將「可查看」解釋為可由資料庫查詢 | 通過 |
 | AUTH-09 | NFR-01 | 對登入、登出及任一狀態變更 POST 移除或竄改 CSRF token。 | 請求被拒絕，Session／業務資料不變。 | 自動測試：test_student_bookings.py::test_writes_require_csrf，通過<br>自動測試：test_plan_auth.py::test_auth09_login_and_logout_require_valid_csrf，通過<br>自動測試：test_plan_auth.py::test_auth09_state_changes_require_valid_csrf，通過 | 通過 |
-| AUTH-10 | NFR-01 | 檢查資料庫帳號欄位、repo 與部署設定。 | 資料庫不含明文密碼；repo 不含正式帳密、Session 金鑰或 DB 連線字串。 | 自動測試：test_auth_routes.py::test_production_requires_secret_key，通過<br>自動測試：test_plan_auth.py::test_auth10_seed_stores_only_password_hashes，通過<br>自動測試：test_plan_auth.py::test_auth10_tracked_files_contain_no_credentials，通過<br>Git 歷史掃描（2026-12-25，本機可見的全部分支）：未發現正式密碼、金鑰或資料庫連線字串，只有測試值、範例文字與本機示範腳本的密碼<br>尚缺：Vercel 部署設定未檢查。原因：需由有權限的組員登入 Vercel 人工確認 | 待測 |
+| AUTH-10 | NFR-01 | 檢查資料庫帳號欄位、repo 與部署設定。 | 資料庫不含明文密碼；repo 不含正式帳密、Session 金鑰或 DB 連線字串。 | 自動測試：test_auth_routes.py::test_production_requires_secret_key，通過<br>自動測試：test_plan_auth.py::test_auth10_seed_stores_only_password_hashes，通過<br>自動測試：test_plan_auth.py::test_auth10_tracked_files_contain_no_credentials，通過<br>Git 歷史掃描（2026-12-25，本機可見的全部分支）：未發現正式密碼、金鑰或資料庫連線字串，只有測試值、範例文字與本機示範腳本的密碼<br>人工檢查（B，2026-12-25）：Vercel 瀑布組專案的 SECRET_KEY 與 DATABASE_URL 設在環境變數，DATABASE_URL 指向瀑布組自己的 Neon；students 與 librarian_accounts 的 password_hash 皆為雜湊值 | 通過 |
 
 ## 3 預約、邀請與候補邊界
 
@@ -64,7 +64,7 @@
 | NFR-07 | NFR-07 | 記錄 100 筆各類操作，包含網路中斷／恢復。 | 未執行；非預期錯誤門檻 ≤1 筆。原因：需在部署的公開測試環境記錄 100 筆操作，並包含網路中斷與恢復 | 待測 |
 | NFR-08 | NFR-08 | 執行同房同時段平行競爭並保存結果。 | 自動測試：test_booking_concurrency.py::test_two_requests_compete_for_one_remaining_booking，通過<br>自動測試：test_plan_bookings.py::test_bk06_five_students_compete_for_the_same_slot，通過<br>並發測試環境：本機 PostgreSQL 17.12（免安裝版）；五人同時送出、共 3 個時段，每個時段只有一筆成立，其餘皆回覆「占用」且無殘留資料；另外重複執行 3 次均通過<br>測試輸出（2026-12-25，commit 57b6707）：38 項通過，見 [test-results/nfr-08-concurrency.md](./test-results/nfr-08-concurrency.md) | 通過 |
 | NFR-09 | NFR-09 | 在 NFR-03 資料量下量測查詢及核心寫入 P95。 | 未執行。原因：組內決定暫不量測，尚無量測腳本，也沒有 P95 數據 | 待測 |
-| NFR-10 | NFR-10 | 從說明重建／部署 Flask，確認連接瀑布組 Neon 且不依賴敏捷組。 | 部分執行（2026-12-25）：依 `waterfall/app/README.md` 草稿，以全新虛擬環境與本機 PostgreSQL 17.12 完成安裝、遷移、建立測試資料、啟動與學生／館員登入<br>尚缺：README 待 C 審查；未從說明實際部署至 Vercel，也未確認連接瀑布組 Neon 且與敏捷組隔離 | 待測 |
+| NFR-10 | NFR-10 | 從說明重建／部署 Flask，確認連接瀑布組 Neon 且不依賴敏捷組。 | 部分執行（2026-12-25）：依 `waterfall/app/README.md` 草稿，以全新虛擬環境與本機 PostgreSQL 17.12 完成安裝、遷移、建立測試資料、啟動與學生／館員登入<br>尚缺：README 待 C 審查；未從說明實際部署至 Vercel，也未驗證修改瀑布組資料不影響敏捷組（連接瀑布組 Neon 已由 B 人工確認，見 AUTH-10） | 待測 |
 | NFR-11 | NFR-11 | 測試前先記錄時限，再邀請未參與開發者完成學生預約與館員報到。 | 未執行。原因：時限尚未預先記錄，且需邀請未參與開發者操作 | 待測 |
 
 ## 6 補充功能測試
