@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import date, datetime
 from typing import Any
 
@@ -13,9 +14,16 @@ from flask import (
     request,
     url_for,
 )
+from sqlalchemy import select
 
 from app.extensions import db
+from app.models import Booking, BookingStatus, WaitlistEntry, WaitlistStatus
 from app.services.auth_service import AuthError, SessionIdentity, require_librarian
+from app.services.booking_lifecycle_service import (
+    ReconcileScope,
+    reconcile_bookings_in_scope,
+)
+from app.services.notification_service import dispatch_notifications
 from app.services.room_service import (
     RoomError,
     RoomFilter,
@@ -27,7 +35,7 @@ from app.services.room_service import (
     update_room_open_schedules,
     update_study_room,
 )
-from app.time_utils import CampusTime
+from app.time_utils import CampusTime, SystemClock
 
 rooms_bp = Blueprint("rooms", __name__)
 
@@ -127,6 +135,77 @@ def index() -> Any:
 
 # ==================== 公開房間查詢（不含個資） ====================
 
+def _current_now() -> datetime:
+    clock = current_app.config.get("CLOCK") or SystemClock()
+    return CampusTime.ensure_utc(clock.now())
+
+
+def _reconcile_rooms_for_filter(rf: RoomFilter) -> None:
+    if rf.start_time is None or rf.end_time is None or rf.start_time >= rf.end_time:
+        return
+
+    current_now = _current_now()
+    # 先忽略 only_available，避免已被逾時預約占住的房間被濾掉而未補算
+    candidate_rooms = list_study_rooms(
+        replace(
+            rf,
+            include_inactive=False,
+            start_time=None,
+            end_time=None,
+            only_available=False,
+        ),
+        session=db.session,
+    )
+    room_ids = tuple(r.id for r in candidate_rooms if r.is_active)
+    if not room_ids:
+        return
+
+    def overlapping(model: Any, statuses: tuple[Any, ...]) -> tuple[str, ...]:
+        return tuple(
+            db.session.scalars(
+                select(model.id)
+                .where(
+                    model.room_id.in_(room_ids),
+                    model.status.in_(statuses),
+                    model.start_time < rf.end_time,
+                    model.end_time > rf.start_time,
+                    model.start_time <= current_now,
+                )
+                .order_by(model.id)
+            ).all()
+        )
+
+    booking_ids = overlapping(Booking, (BookingStatus.BOOKED, BookingStatus.CHECKED_IN))
+    waitlist_ids = overlapping(WaitlistEntry, (WaitlistStatus.WAITING,))
+    if not booking_ids and not waitlist_ids:
+        return
+
+    try:
+        result = reconcile_bookings_in_scope(
+            ReconcileScope(
+                room_ids=room_ids,
+                booking_ids=booking_ids,
+                waitlist_ids=waitlist_ids,
+            ),
+            now=current_now,
+            include_reminders=False,
+            session=db.session,
+        )
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+        raise
+
+    if result.enqueued_notification_ids:
+        try:
+            dispatch_notifications(
+                tuple(dict.fromkeys(result.enqueued_notification_ids)),
+                session=db.session,
+            )
+            db.session.commit()
+        except Exception as exc:
+            db.session.rollback()
+            current_app.logger.error("通知寄送中斷，保留原通知紀錄 (%s)", type(exc).__name__)
 
 @rooms_bp.get("/rooms")
 def list_rooms_page() -> Any:
@@ -134,6 +213,7 @@ def list_rooms_page() -> Any:
     rooms: list[RoomView] = []
     try:
         rf = _parse_room_filter()
+        _reconcile_rooms_for_filter(rf)
         rooms = list_study_rooms(rf, session=db.session)
     except RoomError as err:
         error = err.message
@@ -144,6 +224,7 @@ def list_rooms_page() -> Any:
 def api_list_rooms() -> Any:
     try:
         rf = _parse_room_filter()
+        _reconcile_rooms_for_filter(rf)
         rooms = list_study_rooms(rf, session=db.session)
     except RoomError as err:
         return jsonify({"error": err.code, "message": err.message}), err.status_code
@@ -372,11 +453,31 @@ def api_librarian_deactivate_room(room_id: str) -> Any:
     return jsonify({"room": {"id": room.id, "is_active": room.is_active}}), 200
 
 
+def _parse_required_int(item: dict[str, Any], field: str) -> int:
+    if field not in item or item[field] is None:
+        raise RoomError(400, "INVALID_SCHEDULES", f"缺少必填整數欄位：{field}。")
+    value = item[field]
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise RoomError(400, "INVALID_SCHEDULES", f"{field} 必須為整數。")
+    return value
+
+
+def _parse_optional_int(item: dict[str, Any], field: str) -> int | None:
+    value = item.get(field)
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise RoomError(400, "INVALID_SCHEDULES", f"{field} 必須為整數。")
+    return value
+
+
 @rooms_bp.put("/api/librarian/rooms/<room_id>/schedules")
 def api_librarian_update_schedules(room_id: str) -> Any:
     try:
         identity = require_librarian(_raw_token(), session=db.session)
-        payload = request.get_json(silent=True) or {}
+        payload = request.get_json(silent=True)
+        if not isinstance(payload, dict):
+            raise RoomError(400, "INVALID_JSON", "請求主體必須為 JSON 物件。")
         raw_rules = payload.get("schedules")
         if not isinstance(raw_rules, list):
             raise RoomError(400, "INVALID_SCHEDULES", "schedules 必須為陣列。")
@@ -391,17 +492,22 @@ def api_librarian_update_schedules(room_id: str) -> Any:
                 raise RoomError(400, "INVALID_DATE", "specific_date 格式須為 YYYY-MM-DD。") from exc
             rules.append(
                 ScheduleRuleInput(
-                    day_of_week=item.get("day_of_week"),
+                    day_of_week=_parse_optional_int(item, "day_of_week"),
                     specific_date=spec_date,
-                    open_hour=item.get("open_hour"),
-                    close_hour=item.get("close_hour"),
+                    open_hour=_parse_required_int(item, "open_hour"),
+                    close_hour=_parse_required_int(item, "close_hour"),
                 )
             )
-        raw_clear = payload.get("clear_specific_dates") or []
-        try:
-            clear_dates = [date.fromisoformat(d) for d in raw_clear]
-        except (TypeError, ValueError) as exc:
-            raise RoomError(400, "INVALID_DATE", "clear_specific_dates 格式須為 YYYY-MM-DD。") from exc
+        raw_clear = payload.get("clear_specific_dates")
+        if raw_clear is None:
+            clear_dates: list[date] = []
+        elif not isinstance(raw_clear, list):
+            raise RoomError(400, "INVALID_DATE", "clear_specific_dates 必須為陣列。")
+        else:
+            try:
+                clear_dates = [date.fromisoformat(d) for d in raw_clear]
+            except (TypeError, ValueError) as exc:
+                raise RoomError(400, "INVALID_DATE", "clear_specific_dates 格式須為 YYYY-MM-DD。") from exc
 
         updated = update_room_open_schedules(
             room_id,

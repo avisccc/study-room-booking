@@ -78,6 +78,13 @@ def _parse_opt_int(raw: str | None, label: str) -> int | None:
 
 
 def _booking_to_dict(b: Booking) -> dict[str, Any]:
+    participants = sorted(
+        b.participants,
+        key=lambda p: (
+            p.student.student_id if p.student is not None else "",
+            p.student.name if p.student is not None else "",
+        ),
+    )
     return {
         "id": b.id,
         "room_id": b.room_id,
@@ -86,6 +93,13 @@ def _booking_to_dict(b: Booking) -> dict[str, Any]:
         "requester_student_id": b.requester.student_id if b.requester is not None else None,
         "requester_name": b.requester.name if b.requester is not None else None,
         "participant_count": len(b.participants),
+        "participants": [
+            {
+                "student_id": p.student.student_id if p.student is not None else None,
+                "name": p.student.name if p.student is not None else None,
+            }
+            for p in participants
+        ],
         "start_time": CampusTime.ensure_utc(
             b.start_time if b.start_time.tzinfo else b.start_time.replace(tzinfo=timezone.utc)
         ).isoformat(),

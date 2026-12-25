@@ -131,12 +131,16 @@ def _validate_schedule_rule(rule: ScheduleRuleInput) -> None:
             "每筆開放時間須擇一指定 day_of_week 或 specific_date。",
         )
     if has_dow and (
-        isinstance(rule.day_of_week, bool) or not (0 <= rule.day_of_week <= 6)
+        isinstance(rule.day_of_week, bool)
+        or not isinstance(rule.day_of_week, int)
+        or not (0 <= rule.day_of_week <= 6)
     ):
         raise RoomError(400, "INVALID_DAY_OF_WEEK", "day_of_week 必須介於 0（週一）到 6（週日）。")
     if (
         isinstance(rule.open_hour, bool)
         or isinstance(rule.close_hour, bool)
+        or not isinstance(rule.open_hour, int)
+        or not isinstance(rule.close_hour, int)
         or not (0 <= rule.open_hour <= 23)
         or not (1 <= rule.close_hour <= 24)
         or rule.close_hour <= rule.open_hour

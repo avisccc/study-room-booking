@@ -53,7 +53,7 @@
         {{ b.start_time | taipei_dt }} ～ {{ b.end_time | taipei_dt }}
         <div style="font-size: 0.88rem; color: #475569; margin-top: 0.2rem;">
           預約者：{{ b.requester.name }}（{{ b.requester.student_id }}）
-          {% if b.participants %}｜參與者 {{ b.participants | length }} 人{% endif %}
+          {% if b.participants %}｜參與者 {{ b.participants | length }} 人：{% for p in b.participants %}{% if not loop.first %}、{% endif %}{% if p.student %}{{ p.student.name }}（{{ p.student.student_id }}）{% else %}未知學生{% endif %}{% endfor %}{% endif %}
           {% if b.checked_in_at %}｜報到時間：{{ b.checked_in_at | taipei_dt }}{% endif %}
         </div>
         {% if b.status_reason %}
