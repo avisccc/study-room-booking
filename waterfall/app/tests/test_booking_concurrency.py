@@ -3,19 +3,15 @@
 使用獨立連線及本次測試專屬的 schema，不讀取應用程式的 DATABASE_URL。
 """
 
-import os
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 from queue import Queue
 from threading import Barrier
 from time import monotonic, sleep
-from uuid import uuid4
 
 import pytest
-from sqlalchemy import create_engine, event, func, select, text
-from sqlalchemy.engine import make_url
+from sqlalchemy import event, func, select, text
 from sqlalchemy.orm import Session
-from sqlalchemy.schema import CreateSchema, DropSchema
 
 from app.extensions import db
 from app.models import (
@@ -28,35 +24,6 @@ from app.services.booking_lifecycle_service import (
 from app.services.booking_service import BookingError, activate_devices, cancel_booking, create_booking
 from app.services.invitation_service import accept_invitation, create_pending_booking
 from app.services.waitlist_service import WaitlistError, join_waitlist
-
-
-@pytest.fixture
-def postgres(seed_booking_data):
-    raw = os.environ.get("WATERFALL_TEST_POSTGRES_URL")
-    if not raw:
-        pytest.skip("未指定隔離的 WATERFALL_TEST_POSTGRES_URL")
-    url = make_url(raw)
-    if url.get_backend_name() not in {"postgres", "postgresql"}:
-        pytest.fail("並行測試需要 PostgreSQL")
-    schema = f"test_booking_{uuid4().hex}"
-    engine = create_engine(
-        url.set(drivername="postgresql+psycopg"),
-        execution_options={"schema_translate_map": {None: schema}},
-        hide_parameters=True,
-    )
-    try:
-        with engine.begin() as connection:
-            connection.execute(CreateSchema(schema))
-            db.metadata.create_all(connection, checkfirst=False)
-        try:
-            with Session(engine) as session, session.begin():
-                seed_booking_data(session)
-            yield engine
-        finally:
-            with engine.begin() as connection:
-                connection.execute(DropSchema(schema, cascade=True))
-    finally:
-        engine.dispose()
 
 
 def _track_device_locks(session, action):

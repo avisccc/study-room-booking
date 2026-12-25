@@ -1,13 +1,18 @@
 """test-plan.md 報到、點數與通知（6.3）的補充測試。預期結果以 SRS v1.1 為準。"""
 
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
 
 import pytest
+from sqlalchemy import select
 
+from app.extensions import db
 from app.models import (
     Booking, BookingStatus, LibrarianAuditLog, NotificationRecord, NotificationStatus, PenaltyPointItem,
     PointAdjustmentLog, VirtualDevice,
 )
+from app.services.notification_service import MockMailTransport
 
 BOOK = "/student/api/bookings"
 QUERY = "/api/librarian/bookings"
@@ -194,3 +199,102 @@ def test_not04_mail_failure_keeps_booking_and_retry_reuses_record(system):
     assert lib.post(RETRY, {"notification_ids": [failed["id"]]}).json["count"] == 0
     assert system.snapshot() == before
     assert system.rows(Booking)[0]["status"] == BookingStatus.BOOKED
+
+
+# ==================== 重複觸發 ====================
+
+
+@pytest.fixture
+def sent(monkeypatch):
+    """實際交給 Mock Mail 寄送的通知 ID。"""
+    records, send = [], MockMailTransport.send
+
+    def track(self, record):
+        records.append(record.id)
+        return send(self, record)
+
+    monkeypatch.setattr(MockMailTransport, "send", track)
+    return records
+
+
+def turn_on_devices(system):
+    with system.app.app_context():
+        for device in db.session.scalars(select(VirtualDevice)):
+            device.is_activated = True
+        db.session.commit()
+
+
+def test_not01_same_event_once_but_new_events_notify_again(system, sent):
+    """NOT-01（FR-44、NFR-13）：提醒重複觸發只有一筆；兩次手動加點是不同事件。"""
+    system.book("mine", (10, 12))
+    system.at(9, 45)
+    lib = system.login("lib")
+    for _ in range(3):
+        look_up(lib)
+    reminder, = system.rows(NotificationRecord)
+    assert sent == [reminder["id"]]
+    for _ in range(2):
+        assert lib.post(ADJUST, {"delta": 1, "reason": "喧嘩"}).status_code == 200
+    adjusted = system.rows(NotificationRecord, notification_type="PENALTY_ADJUSTED")
+    assert len(adjusted) == len({n["business_event_key"] for n in adjusted}) == 2
+    assert len(sent) == len(set(sent)) == 3
+
+
+@pytest.mark.parametrize("case", ["no_show", "completed"])
+def test_rec01_rec03_repeated_triggers_change_nothing_more(system, sent, case):
+    """REC-01、REC-03（FR-33、FR-34、FR-37、FR-47）：由館員查詢、公開查房及學生查房重複觸發。"""
+    no_show = case == "no_show"
+    system.book("mine", (10, 12), members=["b"], status=BookingStatus.BOOKED if no_show else BookingStatus.CHECKED_IN)
+    turn_on_devices(system)
+    now = system.at(10, 10, 1) if no_show else system.at(12)
+    lib, student = system.login("lib"), system.login("c")
+    look_up(lib)
+    booking, = system.rows(Booking)
+    assert booking["status"] == (BookingStatus.NO_SHOW if no_show else BookingStatus.COMPLETED)
+    assert [p["student_id"] for p in system.rows(PenaltyPointItem)] == (["a"] if no_show else [])
+    notices = system.rows(NotificationRecord)
+    assert [n["notification_type"] for n in notices] == (["NO_SHOW_PENALTY"] if no_show else [])
+    devices = {d["room_id"]: d for d in system.rows(VirtualDevice)}
+    assert not devices["r1"]["is_activated"] and devices["r1"]["updated_at"] == now.replace(tzinfo=None)
+    assert devices["r2"]["is_activated"]
+
+    before = system.snapshot()
+    system.at(10, 40) if no_show else system.at(12, 40)
+    search = {"date": "2026-12-24", "start_hour": 10, "end_hour": 12}
+    for _ in range(2):
+        look_up(lib)
+        assert student.get("/api/rooms", query_string=search).status_code == 200
+        assert student.get("/student/rooms", query_string={
+            "date": "2026-12-24", "start": 10, "end": 12}).status_code == 200
+    assert system.snapshot() == before
+    assert sent == [n["id"] for n in notices]
+
+
+@pytest.mark.parametrize("case", ["no_show", "completed", "reminder"])
+def test_rec01_rec03_not01_simultaneous_queries_process_once(postgres_system, sent, case):
+    """REC-01、REC-03、NOT-01：兩名館員同時查詢同一房間，狀態、點數、通知與寄送都只有一次。"""
+    system = postgres_system
+    system.book("mine", (10, 12), members=["b"],
+                status=BookingStatus.CHECKED_IN if case == "completed" else BookingStatus.BOOKED)
+    turn_on_devices(system)
+    browsers = [system.login("lib") for _ in range(2)]
+    system.at(*{"no_show": (10, 10, 1), "completed": (12,), "reminder": (9, 45)}[case])
+    ready = Barrier(2, timeout=30)
+
+    def query(browser):
+        ready.wait()
+        return look_up(browser)
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        list(pool.map(query, browsers))
+    booking, = system.rows(Booking)
+    assert booking["status"].value == {"no_show": "NO_SHOW", "completed": "COMPLETED", "reminder": "BOOKED"}[case]
+    assert [p["student_id"] for p in system.rows(PenaltyPointItem)] == (["a"] if case == "no_show" else [])
+    notices = system.rows(NotificationRecord)
+    assert [(n["notification_type"], n["recipient_id"]) for n in notices] == {
+        "no_show": [("NO_SHOW_PENALTY", "a")], "completed": [], "reminder": [("START_REMINDER", "a")],
+    }[case]
+    assert sent == [n["id"] for n in notices]
+    assert {d["room_id"]: d["is_activated"] for d in system.rows(VirtualDevice)} == {
+        "r1": case == "reminder", "r2": True,
+    }

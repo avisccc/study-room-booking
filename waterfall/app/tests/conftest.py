@@ -1,15 +1,19 @@
 """A02 / A05 / A06 測試共用資料。只有明確要求 booking_dependencies 的測試使用替身。"""
 
+import os
 import re
 import sys
 from datetime import datetime, time, timedelta, timezone
 from types import SimpleNamespace
 from unittest.mock import Mock, create_autospec
+from uuid import uuid4
 from zoneinfo import ZoneInfo
 
 import pytest
 from sqlalchemy import create_engine, select
+from sqlalchemy.engine import make_url
 from sqlalchemy.orm import Session
+from sqlalchemy.schema import CreateSchema, DropSchema
 from werkzeug.security import generate_password_hash
 
 from app import create_app
@@ -66,6 +70,35 @@ def booking_session(seed_booking_data):
         session.commit()
         yield session
     engine.dispose()
+
+
+@pytest.fixture
+def postgres(seed_booking_data):
+    raw = os.environ.get("WATERFALL_TEST_POSTGRES_URL")
+    if not raw:
+        pytest.skip("未指定隔離的 WATERFALL_TEST_POSTGRES_URL")
+    url = make_url(raw)
+    if url.get_backend_name() not in {"postgres", "postgresql"}:
+        pytest.fail("並行測試需要 PostgreSQL")
+    schema = f"test_booking_{uuid4().hex}"
+    engine = create_engine(
+        url.set(drivername="postgresql+psycopg"),
+        execution_options={"schema_translate_map": {None: schema}},
+        hide_parameters=True,
+    )
+    try:
+        with engine.begin() as connection:
+            connection.execute(CreateSchema(schema))
+            db.metadata.create_all(connection, checkfirst=False)
+        try:
+            with Session(engine) as session, session.begin():
+                seed_booking_data(session)
+            yield engine
+        finally:
+            with engine.begin() as connection:
+                connection.execute(DropSchema(schema, cascade=True))
+    finally:
+        engine.dispose()
 
 
 @pytest.fixture
@@ -275,3 +308,22 @@ def system(app, slot, monkeypatch):
             db.session.add(VirtualDevice(id=f"dev-{key}", room_id=key, name="門禁"))
         db.session.commit()
     return plan
+
+
+@pytest.fixture
+def postgres_system(system, postgres, monkeypatch):
+    """與 system 相同的資料與操作方式，資料庫換成隔離的 PostgreSQL。"""
+    with system.app.app_context():
+        tables = db.metadata.sorted_tables
+        copied = {t: [dict(row._mapping) for row in db.session.execute(select(t))] for t in tables}
+        db.session.remove()
+        monkeypatch.setitem(db.engines, None, postgres)
+    with postgres.begin() as connection:
+        for table in reversed(tables):
+            connection.execute(table.delete())
+        for table, rows in copied.items():
+            for row in rows:  # SQLite 將 UTC 時刻讀回為 naive。
+                connection.execute(table.insert().values({
+                    k: v.replace(tzinfo=timezone.utc) if isinstance(v, datetime) else v for k, v in row.items()
+                }))
+    return system

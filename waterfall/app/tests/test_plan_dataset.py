@@ -1,4 +1,4 @@
-"""NFR-03：SQLite 自動測試，50 名學生、10 間房、1,000 筆不同狀態預約的正確性抽查。"""
+"""NFR-03：SQLite 與 PostgreSQL 自動測試，50 名學生、10 間房、1,000 筆不同狀態預約的正確性抽查。"""
 
 from collections import Counter
 
@@ -15,9 +15,10 @@ PAST = (BookingStatus.COMPLETED, BookingStatus.NO_SHOW, BookingStatus.CANCELLED)
 FUTURE = (BookingStatus.BOOKED, BookingStatus.PENDING_CONFIRMATION, BookingStatus.CANCELLED)
 
 
-@pytest.fixture
-def dataset(system):
+@pytest.fixture(params=["sqlite", "postgresql"])
+def dataset(request):
     """每日 10 間房 × 7 個兩小時時段，自 11 天前起。現在為 12/24 09:00。"""
+    system = request.getfixturevalue("system" if request.param == "sqlite" else "postgres_system")
     students = ["a", "b", "c", "d", "e"] + [f"s{i:02}" for i in range(6, 51)]
     rooms = [f"r{i}" for i in range(1, 11)]
     system.add(
