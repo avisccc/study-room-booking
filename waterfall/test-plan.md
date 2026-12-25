@@ -58,11 +58,11 @@
 
 | 測試編號 | 需求 | 驗證方式 | 實際結果 | 通過? |
 |---|---|---|---|---|
-| NFR-03 | NFR-03 | 以 50 名學生、10 間房、累積 1,000 筆不同狀態預約抽查正確性。 | 自動測試：test_plan_dataset.py::test_nfr03_queries_rules_and_management_stay_correct，通過<br>以 SQLite 與本機 PostgreSQL 17.12（免安裝版）各執行一次，資料量為 50 名學生、10 間房、1,000 筆預約 | 待測 |
+| NFR-03 | NFR-03 | 以 50 名學生、10 間房、累積 1,000 筆不同狀態預約抽查正確性。 | 自動測試：test_plan_dataset.py::test_nfr03_queries_rules_and_management_stay_correct，通過<br>以 SQLite 與本機 PostgreSQL 17.12（免安裝版）各執行一次，資料量為 50 名學生、10 間房、1,000 筆預約 | 通過 |
 | NFR-04 | NFR-04 | 以實際手機與電腦瀏覽器完成登入、查房、預約、報到及館員管理。 | 待測 | 待測 |
 | NFR-05 | NFR-05 | 測試者檢查登入錯誤、必要控制項及操作回饋是否可理解。 | 待測 | 待測 |
 | NFR-07 | NFR-07 | 記錄 100 筆各類操作，包含網路中斷／恢復。 | 待測；非預期錯誤門檻 ≤1 筆 | 待測 |
-| NFR-08 | NFR-08 | 執行同房同時段平行競爭並保存結果。 | 自動測試：test_booking_concurrency.py::test_two_requests_compete_for_one_remaining_booking，通過<br>自動測試：test_plan_bookings.py::test_bk06_five_students_compete_for_the_same_slot，通過<br>並發測試環境：本機 PostgreSQL 17.12（免安裝版）；五人同時送出、共 3 個時段，每個時段只有一筆成立，其餘皆回覆「占用」且無殘留資料；另外重複執行 3 次均通過 | 待測 |
+| NFR-08 | NFR-08 | 執行同房同時段平行競爭並保存結果。 | 自動測試：test_booking_concurrency.py::test_two_requests_compete_for_one_remaining_booking，通過<br>自動測試：test_plan_bookings.py::test_bk06_five_students_compete_for_the_same_slot，通過<br>並發測試環境：本機 PostgreSQL 17.12（免安裝版）；五人同時送出、共 3 個時段，每個時段只有一筆成立，其餘皆回覆「占用」且無殘留資料；另外重複執行 3 次均通過<br>測試輸出（2026-12-25，commit 57b6707）：38 項通過，見 [test-results/nfr-08-concurrency.md](./test-results/nfr-08-concurrency.md) | 通過 |
 | NFR-09 | NFR-09 | 在 NFR-03 資料量下量測查詢及核心寫入 P95。 | 待測 | 待測 |
 | NFR-10 | NFR-10 | 從說明重建／部署 Flask，確認連接瀑布組 Neon 且不依賴敏捷組。 | 待測 | 待測 |
 | NFR-11 | NFR-11 | 測試前先記錄時限，再邀請未參與開發者完成學生預約與館員報到。 | 待測；時限待人工預先記錄 | 待測 |
@@ -75,10 +75,10 @@
 
 | 測試編號 | 需求 | 步驟 | 預期結果 | 實際結果 | 通過? |
 |---|---|---|---|---|---|
-| RM-01 | FR-03 | 先預約某房間一個時段，再以同日期、同時段及相鄰時段查詢；另停用一間無有效預約的房間後查詢。 | 該房間在已預約時段顯示不可預約、相鄰時段可預約；停用房間不得提供新預約。 | 自動測試：test_plan_bookings.py::test_rm01_booked_adjacent_and_disabled_rooms，通過 | 待測 |
-| RM-02 | FR-04 | 同時指定容量、設備標籤、日期與時段搜尋。 | 結果都符合所選條件；該時段不可使用的房間不列為可預約。 | 自動測試：test_plan_bookings.py::test_rm02_combined_search_uses_every_condition，通過 | 待測 |
+| RM-01 | FR-03 | 先預約某房間一個時段，再以同日期、同時段及相鄰時段查詢；另停用一間無有效預約的房間後查詢。 | 該房間在已預約時段顯示不可預約、相鄰時段可預約；停用房間不得提供新預約。 | 自動測試：test_plan_bookings.py::test_rm01_booked_adjacent_and_disabled_rooms，通過 | 通過 |
+| RM-02 | FR-04 | 同時指定容量、設備標籤、日期與時段搜尋。 | 結果都符合所選條件；該時段不可使用的房間不列為可預約。 | 自動測試：test_plan_bookings.py::test_rm02_combined_search_uses_every_condition，通過 | 通過 |
 | RM-03 | FR-05 | 館員新增及修改房間；容量輸入 0；對有有效預約的房間嘗試停用，並把容量縮小到低於該預約總人數。 | 合法新增與修改成功；容量 0、停用及縮小容量均被拒絕，原預約不變。 | 自動測試：test_plan_bookings.py::test_rm03_create_update_and_protect_active_booking，通過<br>並發測試（2026-12-25，本機 PostgreSQL 17.12，修正前）：失敗。停用房間時同時有人預約，20 次有 15 次出錯；縮小容量時同時有人接受邀請，20 次有 1 次出錯。原因：未鎖定資料列<br>重測（2026-12-25，已於 commit ab63e38 修正）：test_lock_concurrency.py::test_room_change_never_breaks_a_new_booking[deactivate]，通過<br>重測（2026-12-25，已於 commit ab63e38 修正）：test_lock_concurrency.py::test_room_change_never_breaks_a_new_booking[capacity]，通過<br>重測環境：本機 PostgreSQL 17.12，每種情境重複 20 次，0 次出錯、0 次死結 | 通過 |
-| RM-04 | FR-06 | 修改無預約房間的開放時間；再把有有效預約的房間改成不涵蓋該預約的時間。 | 前者成功，查詢結果同步更新；後者被拒絕，開放時間與預約不變。 | 自動測試：test_plan_bookings.py::test_rm04_schedule_change_updates_search_and_protects_booking，通過 | 待測 |
+| RM-04 | FR-06 | 修改無預約房間的開放時間；再把有有效預約的房間改成不涵蓋該預約的時間。 | 前者成功，查詢結果同步更新；後者被拒絕，開放時間與預約不變。 | 自動測試：test_plan_bookings.py::test_rm04_schedule_change_updates_search_and_protects_booking，通過<br>並發測試（2026-12-25，本機 PostgreSQL 17.12，修正前）：失敗。修改開放時間時同時有人預約，20 次有 19 次出錯。原因：未鎖定資料列<br>重測（2026-12-25，已於 commit ab63e38 修正）：test_lock_concurrency.py::test_room_change_never_breaks_a_new_booking[schedule]，通過<br>重測環境：本機 PostgreSQL 17.12，重複 20 次，0 次出錯、0 次死結 | 通過 |
 | RM-05 | FR-07 | 館員分別依日期、討論室、時段查詢預約。 | 顯示正確的預約者、參與者與狀態；不影響範圍外的房間與日期。 | 自動測試：test_plan_bookings.py::test_rm05_filters_by_date_room_and_hours_within_scope，通過<br>首次測試（2026-12-25）：test_plan_bookings.py::test_rm05_shows_who_the_participants_are，失敗<br>失敗原因：館員頁面與 API 只提供參與者人數，看不到參與者是誰<br>重測（2026-12-25，#69 已修正）：test_plan_bookings.py::test_rm05_shows_who_the_participants_are，通過 | 通過 |
 
 ### 6.2 預約、邀請與候補
