@@ -28,6 +28,13 @@ from app.services.time_slot import TimeSlot
 from app.time_utils import FixedClock
 
 
+def pytest_addoption(parser):
+    parser.addoption(
+        "--system-postgres", action="store_true",
+        help="使用 system 的整合測試改在 WATERFALL_TEST_POSTGRES_URL 指定的 PostgreSQL 執行",
+    )
+
+
 @pytest.fixture
 def slot():
     taipei = ZoneInfo("Asia/Taipei")
@@ -266,9 +273,15 @@ class PlanSystem:
             db.session.commit()
 
     def rows(self, model, **filters):
+        """時刻一律為不含時區的 UTC，兩種資料庫可用相同方式比對。"""
+        def plain(value):
+            if isinstance(value, datetime) and value.tzinfo:
+                return value.astimezone(timezone.utc).replace(tzinfo=None)
+            return value
+
         with self.app.app_context():
             return [
-                {c.name: getattr(row, c.name) for c in model.__table__.columns}
+                {c.name: plain(getattr(row, c.name)) for c in model.__table__.columns}
                 for row in db.session.scalars(select(model).filter_by(**filters))
             ]
 
@@ -282,7 +295,7 @@ class PlanSystem:
 
 
 @pytest.fixture
-def system(app, slot, monkeypatch):
+def system(app, slot, monkeypatch, request):
     # 館員端路由未注入時鐘，改由各服務模組取用與學生端相同的測試時間。
     class ControlledDateTime(datetime):
         @classmethod
@@ -307,12 +320,12 @@ def system(app, slot, monkeypatch):
         for key in ("r1", "r2"):
             db.session.add(VirtualDevice(id=f"dev-{key}", room_id=key, name="門禁"))
         db.session.commit()
+    if request.config.getoption("--system-postgres"):
+        _move_to_postgres(plan, request.getfixturevalue("postgres"), monkeypatch)
     return plan
 
 
-@pytest.fixture
-def postgres_system(system, postgres, monkeypatch):
-    """與 system 相同的資料與操作方式，資料庫換成隔離的 PostgreSQL。"""
+def _move_to_postgres(system, postgres, monkeypatch):
     with system.app.app_context():
         tables = db.metadata.sorted_tables
         copied = {t: [dict(row._mapping) for row in db.session.execute(select(t))] for t in tables}
@@ -326,4 +339,11 @@ def postgres_system(system, postgres, monkeypatch):
                 connection.execute(table.insert().values({
                     k: v.replace(tzinfo=timezone.utc) if isinstance(v, datetime) else v for k, v in row.items()
                 }))
+
+
+@pytest.fixture
+def postgres_system(system, postgres, monkeypatch, request):
+    """與 system 相同的資料與操作方式，資料庫固定使用隔離的 PostgreSQL。"""
+    if not request.config.getoption("--system-postgres"):
+        _move_to_postgres(system, postgres, monkeypatch)
     return system
